@@ -155,6 +155,7 @@ struct FinalResult {
     uint32_t page_num;
     string   filename;
     string   passage;
+    uint64_t text_offset = 0;
 };
 
 // ─────────────────────────────────────────────────
@@ -346,7 +347,7 @@ public:
         cout << "========================================================================================\n\n";
     }
 
-    void executeQuery(const string& queryText, int topK = 5, size_t numProbes = 4) {
+    void executeQuery(const string& queryText, int topK = 5, size_t numProbes = 4, bool jsonOutput = false) {
         if (!ready) return;
 
         auto tTotal0 = chrono::high_resolution_clock::now();
@@ -391,69 +392,37 @@ public:
         }
 
         if (numProbes > 1) {
-            // Rank the 8 segment-defining hyperplanes (bits 0..7) by ascending confidence margin
-            // (smallest margin = closest to Voronoi decision boundary = most likely neighbor)
-            struct ProbeMargin {
-                int   bit;
-                float margin;
+            // Rank all 255 other segments by their MIH margin penalty (sum of absolute distances
+            // to the hyperplanes for bits that are flipped compared to the primary segment).
+            struct SegMarginRank {
+                float penalty;
+                uint32_t seg_id;
             };
-            vector<ProbeMargin> ranked;
-            ranked.reserve(8);
-            for (int i = 0; i < 8; ++i) {
-                ranked.push_back({i, margins[i]});
-            }
-            std::sort(ranked.begin(), ranked.end(),
-                [](const ProbeMargin& a, const ProbeMargin& b) { return a.margin < b.margin; });
-
-            // 1-bit flips in order of lowest margin (1-Hamming distance adjacent Voronoi cells)
-            for (size_t i = 0; i < ranked.size() && segsToSearch.size() < numProbes; ++i) {
-                uint32_t flippedMask = qMask ^ (1u << ranked[i].bit);
-                uint32_t neighborSeg = BitDB::signature_to_segment(flippedMask);
-                if (neighborSeg < NUM_SEGMENTS && (segDir[neighborSeg].chunk_count > 0 || segDir[neighborSeg].ext_chain_head > 0)) {
-                    if (std::find(segsToSearch.begin(), segsToSearch.end(), neighborSeg) == segsToSearch.end()) {
-                        segsToSearch.push_back(neighborSeg);
+            vector<SegMarginRank> otherSegs;
+            otherSegs.reserve(255);
+            
+            uint32_t baseSeg = BitDB::signature_to_segment(qMask);
+            for (uint32_t s = 0; s < 256; ++s) {
+                if (s == baseSeg) continue;
+                
+                float penalty = 0.0f;
+                uint32_t diff = s ^ baseSeg;
+                for (int i = 0; i < 8; ++i) {
+                    if ((diff >> i) & 1) {
+                        penalty += margins[i];
                     }
                 }
+                otherSegs.push_back({penalty, s});
             }
-
-            // 2-bit flips on top uncertain bits if more probes requested (diagonal Voronoi cells)
-            if (segsToSearch.size() < numProbes) {
-                for (size_t i = 0; i < ranked.size() && segsToSearch.size() < numProbes; ++i) {
-                    for (size_t j = i + 1; j < ranked.size() && segsToSearch.size() < numProbes; ++j) {
-                        uint32_t flippedMask = qMask ^ (1u << ranked[i].bit) ^ (1u << ranked[j].bit);
-                        uint32_t neighborSeg = BitDB::signature_to_segment(flippedMask);
-                        if (neighborSeg < NUM_SEGMENTS && (segDir[neighborSeg].chunk_count > 0 || segDir[neighborSeg].ext_chain_head > 0)) {
-                            if (std::find(segsToSearch.begin(), segsToSearch.end(), neighborSeg) == segsToSearch.end()) {
-                                segsToSearch.push_back(neighborSeg);
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Fallback for remaining probe slots: rank unvisited segments by geometric centroid proximity in R^384
-            if (segsToSearch.size() < numProbes) {
-                struct SegGeoRank {
-                    float score_bound;
-                    uint32_t seg_id;
-                };
-                vector<SegGeoRank> otherSegs;
-                for (uint32_t s = 0; s < NUM_SEGMENTS; ++s) {
-                    if (segDir[s].chunk_count > 0 || segDir[s].ext_chain_head > 0) {
-                        if (std::find(segsToSearch.begin(), segsToSearch.end(), s) == segsToSearch.end()) {
-                            float s_q_dot_c = 0.0f;
-                            for (uint32_t d = 0; d < DIMS; ++d) {
-                                s_q_dot_c += (static_cast<float>(queryVec[d]) / 127.0f) * segDir[s].centroid[d];
-                            }
-                            float s_bound = s_q_dot_c + (query_len / 127.0f) * segDir[s].max_radius;
-                            otherSegs.push_back({s_bound, s});
-                        }
-                    }
-                }
-                std::sort(otherSegs.begin(), otherSegs.end(),
-                    [](const SegGeoRank& a, const SegGeoRank& b) { return a.score_bound > b.score_bound; });
-                for (const auto& item : otherSegs) {
-                    if (segsToSearch.size() >= numProbes) break;
+            
+            // Sort by lowest margin penalty (closest to the hyperplane boundary)
+            std::sort(otherSegs.begin(), otherSegs.end(),
+                [](const SegMarginRank& a, const SegMarginRank& b) { return a.penalty < b.penalty; });
+                
+            for (const auto& item : otherSegs) {
+                if (segsToSearch.size() >= numProbes) break;
+                // Only probe segments that actually contain data
+                if (segDir[item.seg_id].chunk_count > 0 || segDir[item.seg_id].ext_chain_head > 0) {
                     segsToSearch.push_back(item.seg_id);
                 }
             }
@@ -477,6 +446,8 @@ public:
         }
 
         priority_queue<CandidateHit, vector<CandidateHit>, greater<CandidateHit>> minHeap;
+        // Fuzzy-duplicated chunks may appear in several probed segments; dedupe by text_offset.
+        std::unordered_set<uint64_t> seenChunks;
         uint32_t totalScored = 0;
         uint32_t totalCandidates = 0;
         uint64_t totalBytesRead = 0;
@@ -595,6 +566,7 @@ public:
                     for (const auto& cand : allCands) {
                         uint32_t idx = cand.idx;
                         if (tombstonedDocs.count(meta[idx].doc_id)) continue;
+                        if (!seenChunks.insert(meta[idx].text_offset).second) continue;
                         int32_t score = dot_int8(queryVec.data(), embeddings[idx], DIMS);
                         totalScored++;
 
@@ -628,6 +600,7 @@ public:
                         totalBytesRead += DIMS + sizeof(ChunkRecordMeta);
 
                         if (tombstonedDocs.count(meta.doc_id)) continue;
+                        if (!seenChunks.insert(meta.text_offset).second) continue;
                         int32_t score = dot_int8(queryVec.data(), emb, DIMS);
                         totalScored++;
 
@@ -666,6 +639,7 @@ public:
             fr.score      = hit.score;
             fr.cosine_sim = query_len > 1e-6f ? std::clamp(static_cast<float>(hit.score) / (query_len * 127.0f), -1.0f, 1.0f) : 0.0f;
             fr.doc_id     = hit.doc_id;
+            fr.text_offset = hit.text_offset;
             fr.page_num   = hit.page_num;
             auto it = docFilenames.find(hit.doc_id);
             fr.filename = (it != docFilenames.end()) ? it->second : "unknown.pdf";
@@ -689,35 +663,72 @@ public:
         double totalMs = chrono::duration<double, milli>(tTotal1 - tTotal0).count();
 
         // --- Step 6: Render Results ---
-        cout << "\n==================================================================\n";
-        cout << "  TOP " << results.size() << " RESULTS for: \"" << queryText << "\"\n";
-        cout << "==================================================================\n\n";
-
-        for (size_t i = 0; i < results.size(); ++i) {
-            const auto& r = results[i];
-            cout << "  +-- Rank " << (i + 1) << " -----------------------------------------\n";
-            cout << "  |  Score   : " << r.score << " (Cosine Sim: " << fixed << setprecision(4) << r.cosine_sim << ")\n";
-            cout << "  |  File    : " << r.filename << "\n";
-            cout << "  |  Page    : " << r.page_num << "\n";
-            string snippet = r.passage;
-            for (auto& c : snippet) if (c == '\r' || c == '\n') c = ' ';
-            // Remove hardcoded 300 char limit to display full multi-sentence chunks
-            if (snippet.size() > 1000) {
-                snippet = snippet.substr(0, 1000) + "...";
+        if (jsonOutput) {
+            cout << "{\"results\":[";
+            for (size_t i = 0; i < results.size(); ++i) {
+                const auto& r = results[i];
+                string snippet = r.passage;
+                for (auto& c : snippet) {
+                    if (c == '\r' || c == '\n') c = ' ';
+                    else if (c == '"') c = '\'';
+                    else if (c == '\\') c = '/';
+                }
+                if (snippet.size() > 1000) snippet = snippet.substr(0, 1000) + "...";
+                
+                cout << (i > 0 ? "," : "") << "{"
+                     << "\"rank\":" << (i + 1) << ","
+                     << "\"score\":" << r.score << ","
+                     << "\"cosine_sim\":" << fixed << setprecision(4) << r.cosine_sim << ","
+                     << "\"filename\":\"" << r.filename << "\","
+                     << "\"doc_id\":" << r.doc_id << ","
+                     << "\"text_offset\":" << r.text_offset << ","
+                     << "\"page_num\":" << r.page_num << ","
+                     << "\"passage\":\"" << snippet << "\""
+                     << "}";
             }
-            cout << "  |  Passage : \"" << snippet << "\"\n";
-            cout << "  +------------------------------------------------------\n\n";
-        }
+            cout << "],\"latency_ms\":{"
+                 << "\"total\":" << totalMs << ","
+                 << "\"embed\":" << embedMs << ","
+                 << "\"disk\":" << diskMs << ","
+                 << "\"text\":" << textMs
+                 << "},\"stats\":{"
+                 << "\"scored\":" << totalScored << ","
+                 << "\"candidates\":" << totalCandidates << ","
+                 << "\"io_kb\":" << (totalBytesRead / 1024.0)
+                 << "}}\n";
+        } else {
+            cout << "\n==================================================================\n";
+            cout << "  TOP " << results.size() << " RESULTS for: \"" << queryText << "\"\n";
+            cout << "==================================================================\n\n";
 
-        cout << "  +-- LATENCY & I/O PROFILE ----------------------------+\n";
-        cout << "  |  Query Embedding : " << fixed << setprecision(2) << embedMs << " ms\n";
-        cout << "  |  Segments Probed : " << segsToSearch.size() << " (numProbes=" << numProbes << " segment IDs)\n";
-        cout << "  |  Records Scored  : " << totalScored << " / " << totalCandidates << " candidates in probed extents\n";
-        cout << "  |  SSD Extent Scan : " << diskMs << " ms\n";
-        cout << "  |  Bulk I/O Read   : " << (totalBytesRead / 1024.0) << " KB\n";
-        cout << "  |  Passage Fetch   : " << textMs << " ms\n";
-        cout << "  |  Total Latency   : " << totalMs << " ms\n";
-        cout << "  +-----------------------------------------------------+\n\n";
+            for (size_t i = 0; i < results.size(); ++i) {
+                const auto& r = results[i];
+                cout << "  +-- Rank " << (i + 1) << " -----------------------------------------\n";
+                cout << "  |  Score   : " << r.score << " (Cosine Sim: " << fixed << setprecision(4) << r.cosine_sim << ")\n";
+                cout << "  |  File    : " << r.filename << "\n";
+                cout << "  |  Doc ID  : " << r.doc_id << "\n";
+                cout << "  |  Offset  : " << r.text_offset << "\n";
+                cout << "  |  Page    : " << r.page_num << "\n";
+                string snippet = r.passage;
+                for (auto& c : snippet) if (c == '\r' || c == '\n') c = ' ';
+                // Remove hardcoded 300 char limit to display full multi-sentence chunks
+                if (snippet.size() > 1000) {
+                    snippet = snippet.substr(0, 1000) + "...";
+                }
+                cout << "  |  Passage : \"" << snippet << "\"\n";
+                cout << "  +------------------------------------------------------\n\n";
+            }
+
+            cout << "  +-- LATENCY & I/O PROFILE ----------------------------+\n";
+            cout << "  |  Query Embedding : " << fixed << setprecision(2) << embedMs << " ms\n";
+            cout << "  |  Segments Probed : " << segsToSearch.size() << " (numProbes=" << numProbes << " segment IDs)\n";
+            cout << "  |  Records Scored  : " << totalScored << " / " << totalCandidates << " candidates in probed extents\n";
+            cout << "  |  SSD Extent Scan : " << diskMs << " ms\n";
+            cout << "  |  Bulk I/O Read   : " << (totalBytesRead / 1024.0) << " KB\n";
+            cout << "  |  Passage Fetch   : " << textMs << " ms\n";
+            cout << "  |  Total Latency   : " << totalMs << " ms\n";
+            cout << "  +-----------------------------------------------------+\n\n";
+        }
     }
 };
 
@@ -735,6 +746,7 @@ int main(int argc, char* argv[]) {
     bool interactive = false;
     bool listOnly = false;
     bool showDeleted = false;
+    bool jsonOutput = false;
     string queryText = "";
     int topK = 5;
     size_t numProbes = 4;
@@ -749,12 +761,13 @@ int main(int argc, char* argv[]) {
             cout << "USAGE:\n";
             cout << "  BitDBSearch.exe \"<query>\" [topK] [numProbes]\n";
             cout << "  BitDBSearch.exe --list [--all]\n";
-            cout << "  BitDBSearch.exe --interactive [--probes N]\n\n";
+            cout << "  BitDBSearch.exe --interactive [--probes N] [--json]\n\n";
             cout << "OPTIONS:\n";
             cout << "  --help, -h          Show this help message and exit\n";
             cout << "  --list, -l, --files List all documents and files stored in the database\n";
             cout << "  --all, -a           Include tombstoned/deleted files when listing\n";
             cout << "  --interactive, -i   Launch in persistent REPL mode\n";
+            cout << "  --json              Output search results in JSON format\n";
             cout << "  --probes N          Number of partition segment IDs to probe (default 4)\n";
             cout << "                      Specifies count of Voronoi segment IDs (0..255) to search\n";
             cout << "                      via margin ranking of the 8 segment hyperplane bits.\n";
@@ -768,7 +781,7 @@ int main(int argc, char* argv[]) {
             cout << "EXAMPLES:\n";
             cout << "  BitDBSearch.exe --list\n";
             cout << "  BitDBSearch.exe \"flash memory buffer management\" 10 8\n";
-            cout << "  BitDBSearch.exe --interactive\n";
+            cout << "  BitDBSearch.exe --interactive --json\n";
             cout << "==================================================\n";
             return 0;
         } else if (arg == "--list" || arg == "-l" || arg == "--files" || arg == "list" || arg == "files") {
@@ -777,8 +790,10 @@ int main(int argc, char* argv[]) {
             showDeleted = true;
         } else if (arg == "--interactive" || arg == "--daemon" || arg == "-i") {
             interactive = true;
+        } else if (arg == "--json") {
+            jsonOutput = true;
         } else if (arg == "--probes" && i + 1 < argc) {
-            numProbes = static_cast<size_t>(std::clamp(stoi(argv[++i]), 1, P3_NUM_PROBES));
+            numProbes = static_cast<size_t>(std::clamp(stoi(argv[++i]), 1, 256));
         } else if (queryText.empty() && arg[0] != '-') {
             queryText = arg;
         } else if (isdigit(arg[0])) {
@@ -786,7 +801,7 @@ int main(int argc, char* argv[]) {
             if (positionalNumericArgs++ == 0) {
                 topK = max(1, value);
             } else {
-                numProbes = static_cast<size_t>(std::clamp(value, 1, P3_NUM_PROBES));
+                numProbes = static_cast<size_t>(std::clamp(value, 1, 256));
             }
         }
     }
@@ -828,7 +843,7 @@ int main(int argc, char* argv[]) {
         cout << "\n[Interactive Daemon Mode Active] Type query, 'list' for stored files, or 'exit' to quit:\n";
         string line;
         while (true) {
-            cout << "bitdb> ";
+            cout << "bitdb> " << flush;
             if (!getline(cin, line)) break;
             if (line == "exit" || line == "quit" || line == "q") break;
             if (line.empty()) continue;
@@ -853,10 +868,11 @@ int main(int argc, char* argv[]) {
                 } catch (...) {}
             }
 
-            engine.executeQuery(line, currentTopK, numProbes);
+            engine.executeQuery(line, currentTopK, numProbes, jsonOutput);
+            cout << "[BITDB_QUERY_DONE]" << endl;
         }
     } else {
-        engine.executeQuery(queryText, topK, numProbes);
+        engine.executeQuery(queryText, topK, numProbes, jsonOutput);
     }
 
     fflush(stdout);

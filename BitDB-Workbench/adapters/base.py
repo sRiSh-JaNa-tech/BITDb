@@ -17,6 +17,7 @@ class SearchItem:
     passage: str
     doc_id: Optional[int] = None
     chunk_idx: Optional[int] = None
+    text_offset: Optional[int] = None  # exact chunk identity in pdf_text.bin
 
 @dataclass
 class LatencyProfile:

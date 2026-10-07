@@ -1,0 +1,5 @@
+System,Architecture,RAM Index (MB),p50 Latency (ms),p95 Latency (ms),Disk Read (KB),IOPS Count,Recall@5,Recall@10,Recall_int8@5,Recall_int8@10,Bypass Rate (%)
+BitDB-P4,Prototype-4 / BitDB (ER2 Columnar Extents + MIH + WAND),0.53,48.38,257.93,6520.6,32,75.0,76.2,72.5,77.5,39.6
+HNSW,In-Memory HNSW (Pinecone / Milvus / Qdrant),30.72,21.15,48.34,40.0,10,100.0,100.0,97.5,96.2,84.4
+IVF-PQ,FAISS IndexIVFPQ (in-memory),1.76,5.61,6.87,150.6,42,62.5,65.0,62.5,65.0,87.5
+ChromaDB,ChromaDB (Persistent SQLite + Parquet),33.95,5.67,7.18,184.3,55.2,100.0,97.5,97.5,93.8,100.0

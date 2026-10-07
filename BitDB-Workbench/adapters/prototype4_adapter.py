@@ -83,6 +83,16 @@ class Prototype4Adapter(BasePrototypeAdapter):
             except Exception:
                 pass
 
+        ram_index_files = ["segment_dir.bin", "segment_extents.bin", "mih_table.bin", "doc_catalog.bin"]
+        ram_index_bytes = 0
+        if self.storage_dir.exists():
+            for fn in ram_index_files:
+                fp = self.storage_dir / fn
+                if fp.exists():
+                    ram_index_bytes += fp.stat().st_size
+        extra_details["ram_index_mb"] = round(ram_index_bytes / (1024 * 1024), 2)
+        extra_details["ram_footprint_mb"] = extra_details["ram_index_mb"]
+
         return IndexStats(
             key=self.key,
             name=self.info["name"],
@@ -138,6 +148,132 @@ class Prototype4Adapter(BasePrototypeAdapter):
                 error_message=str(e)
             )
 
+    # ── Persistent warm daemon (fair-latency mode) ─────────────────────────
+    _SENTINEL = "[BITDB_QUERY_DONE]"
+
+    def start_daemon(self, probes: int = 4, timeout: float = 180.0) -> float:
+        """Launches BitDBSearch in interactive mode and waits until the model is warm.
+        Returns the one-time startup cost in ms (process launch + Python init + model warm-up)."""
+        import threading, time
+        self.stop_daemon()
+        self._daemon_probes = probes
+        self._buf = bytearray()
+        self._cv = threading.Condition()
+        t0 = time.perf_counter()
+        self._proc = subprocess.Popen(
+            [str(self.search_bin), "--interactive", "--json", "--probes", str(probes)],
+            cwd=str(self.root_path),
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        )
+
+        def _reader():
+            while True:
+                chunk = self._proc.stdout.read1(65536)
+                if not chunk:
+                    break
+                with self._cv:
+                    self._buf.extend(chunk)
+                    self._cv.notify_all()
+
+        self._reader = threading.Thread(target=_reader, daemon=True)
+        self._reader.start()
+        self._read_until(b"bitdb> ", timeout)
+        return (time.perf_counter() - t0) * 1000.0
+
+    def _read_until(self, marker: bytes, timeout: float) -> bytes:
+        import time
+        deadline = time.perf_counter() + timeout
+        with self._cv:
+            while True:
+                idx = self._buf.find(marker)
+                if idx >= 0:
+                    data = bytes(self._buf[:idx + len(marker)])
+                    del self._buf[:idx + len(marker)]
+                    return data
+                remaining = deadline - time.perf_counter()
+                if remaining <= 0 or self._proc.poll() is not None:
+                    raise TimeoutError("BitDB daemon did not respond")
+                self._cv.wait(timeout=min(remaining, 0.5))
+
+    def search_persistent(self, query: str, top_k: int = 5, probes: int = 4) -> SearchResult:
+        """Runs a query against the already-warm daemon (no process startup, no model load)."""
+        if getattr(self, "_proc", None) is None or self._proc.poll() is not None \
+                or getattr(self, "_daemon_probes", None) != probes:
+            self.start_daemon(probes)
+        try:
+            line = f"{query} --K {top_k}\n"
+            self._proc.stdin.write(line.encode("utf-8"))
+            self._proc.stdin.flush()
+            raw = self._read_until((self._SENTINEL + "\r\n").encode(), 120.0) if False else \
+                self._read_until(self._SENTINEL.encode(), 120.0)
+            raw_stdout = raw.decode("utf-8", errors="replace")
+            
+            # Try parsing as JSON first
+            import json
+            items = []
+            prof = LatencyProfile()
+            try:
+                start_json = raw_stdout.find('{')
+                end_json = raw_stdout.rfind('}') + 1
+                if start_json >= 0 and end_json > start_json:
+                    data = json.loads(raw_stdout[start_json:end_json])
+                    for r in data.get("results", []):
+                        items.append(SearchItem(
+                            rank=r.get("rank", 0),
+                            score=float(r.get("score", 0.0)),
+                            filename=r.get("filename", "Unknown"),
+                            page=r.get("page_num", 0),
+                            passage=r.get("passage", ""),
+                            doc_id=r.get("doc_id"),
+                            chunk_idx=None,
+                            text_offset=r.get("text_offset")
+                        ))
+                    lat = data.get("latency_ms", {})
+                    prof.total_ms = float(lat.get("total", 0.0))
+                    prof.embed_ms = float(lat.get("embed", 0.0))
+                    prof.disk_ms = float(lat.get("disk", 0.0))
+                    prof.passage_ms = float(lat.get("text", 0.0))
+                    
+                    stats = data.get("stats", {})
+                    prof.scored_candidates = int(stats.get("scored", 0))
+                    prof.total_candidates = int(stats.get("candidates", 0))
+                    if prof.total_candidates > 0:
+                        prof.bypass_rate_pct = round(100.0 * (1.0 - prof.scored_candidates / prof.total_candidates), 2)
+                    prof.bulk_read_kb = float(stats.get("io_kb", 0.0))
+                    prof.segments_probed = probes
+            except Exception:
+                # Fallback to regex if JSON parsing fails
+                items = self._parse_items(raw_stdout)
+                prof = self._parse_latency(raw_stdout)
+                
+            return SearchResult(
+                query=query, top_k=top_k, probes=probes,
+                items=items,
+                latency=prof,
+                raw_stdout=raw_stdout, exit_code=0,
+            )
+        except Exception as e:
+            return SearchResult(query=query, top_k=top_k, probes=probes, exit_code=-1, error_message=str(e))
+
+    def daemon_peak_memory_mb(self) -> float:
+        """Peak working set (MB) of the whole BitDBSearch process (C++ + embedded Python + model)."""
+        import psutil
+        if getattr(self, "_proc", None) is None:
+            return 0.0
+        mi = psutil.Process(self._proc.pid).memory_info()
+        return getattr(mi, "peak_wset", mi.rss) / (1024 * 1024)
+
+    def stop_daemon(self) -> None:
+        proc = getattr(self, "_proc", None)
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.stdin.write(b"exit\n")
+                proc.stdin.flush()
+                proc.wait(timeout=10)
+            except Exception:
+                proc.kill()
+        self._proc = None
+
     def _parse_items(self, output: str) -> list:
         items = []
         # Matches blocks with Unicode (┌─ / │ / └) or ASCII (+-- / | / +--)
@@ -161,8 +297,9 @@ class Prototype4Adapter(BasePrototypeAdapter):
             doc_id_match = re.search(r"Doc ID\s*:\s*(\d+)", block)
             doc_id = int(doc_id_match.group(1)) if doc_id_match else None
 
-            chunk_match = re.search(r"Chunk #(\d+)", block)
-            chunk_idx = int(chunk_match.group(1)) if chunk_match else None
+            chunk_idx = None  # BitDB has no corpus-global integer ID; identity is text_offset
+            offset_match = re.search(r"Offset\s*:\s*(\d+)", block)
+            text_offset = int(offset_match.group(1)) if offset_match else None
 
             items.append(SearchItem(
                 rank=rank,
@@ -171,7 +308,8 @@ class Prototype4Adapter(BasePrototypeAdapter):
                 page=page,
                 passage=passage,
                 doc_id=doc_id,
-                chunk_idx=chunk_idx
+                chunk_idx=chunk_idx,
+                text_offset=text_offset
             ))
         return items
 

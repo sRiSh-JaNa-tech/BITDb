@@ -1,0 +1,2 @@
+chromadb>=1.0,<2
+psutil>=5.9

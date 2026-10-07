@@ -71,6 +71,34 @@ PROTOTYPE_DEFS = {
         "storage_dir": "BinStorage",
         "version": 1,
         "type": "hierarchical_tree"
+    },
+    "Industry-HNSW": {
+        "name": "In-Memory HNSW (Pinecone / Milvus / Qdrant)",
+        "description": "Hierarchical Navigable Small World proximity skip-graph, 100% in-memory DRAM, zero disk I/O.",
+        "path": P4_PATH,
+        "version": 5,
+        "type": "hnsw_memory"
+    },
+    "Industry-DiskANN": {
+        "name": "DiskANN / Vamana on SSD (Microsoft Bing / Azure)",
+        "description": "Sector-aligned 4 KB Vamana graph on SSD with 1-byte in-memory SQ8 routing cache and beam search.",
+        "path": P4_PATH,
+        "version": 5,
+        "type": "diskann_vamana"
+    },
+    "Industry-IVF-PQ": {
+        "name": "IVF-PQ / SPANN (Meta FAISS / Microsoft SPANN)",
+        "description": "256 Voronoi centroids in RAM with contiguous on-disk inverted posting runs and multi-probe ADC.",
+        "path": P4_PATH,
+        "version": 5,
+        "type": "ivf_pq"
+    },
+    "Industry-ChromaDB": {
+        "name": "ChromaDB (Persistent SQLite + Parquet)",
+        "description": "Local PersistentClient using HNSW space with SQLite metadata storage.",
+        "path": P4_PATH,
+        "version": 5,
+        "type": "chroma"
     }
 }
 

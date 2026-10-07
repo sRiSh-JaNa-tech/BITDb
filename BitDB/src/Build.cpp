@@ -33,6 +33,52 @@ using namespace std;
 namespace fs = std::filesystem;
 
 // ─────────────────────────────────────────────────
+// Margin-Fuzzy Radix Duplication ("thick boundary")
+// A vector whose |dot| margin against one of the 8 segment-routing hyperplanes is small
+// (relative to that vector's mean margin) sits on a knife edge. It is stored in BOTH sides
+// of that hyperplane so low probe counts still find boundary neighbours.
+//   BITDB_FUZZY_RATIO    (default 0.30) : margin/mean_margin below this => fuzzy. 0 disables.
+//   BITDB_FUZZY_MAX_BITS (default 2)    : cap on fuzzy bits => at most 2^k copies per chunk.
+// ─────────────────────────────────────────────────
+static vector<uint32_t> fuzzy_segments(const int8_t* emb) {
+    static const float ratio = [] {
+        const char* v = getenv("BITDB_FUZZY_RATIO");
+        return v ? static_cast<float>(atof(v)) : 0.30f;
+    }();
+    static const int maxBits = [] {
+        const char* v = getenv("BITDB_FUZZY_MAX_BITS");
+        int n = v ? atoi(v) : 2;
+        return n < 0 ? 0 : (n > 4 ? 4 : n);
+    }();
+
+    float margins[P3_NUM_PROBES];
+    uint32_t mask = BitDB::compute_probe_bitmask_and_margins(emb, margins);
+    uint32_t primary = BitDB::signature_to_segment(mask);
+    vector<uint32_t> out{primary};
+    if (ratio <= 0.0f || maxBits == 0) return out;
+
+    float mean = 0.0f;
+    for (int i = 0; i < 8; ++i) mean += margins[i];
+    mean /= 8.0f;
+    if (mean <= 1e-12f) return out;
+
+    vector<pair<float, int>> cand;
+    for (int i = 0; i < 8; ++i) {
+        float r = margins[i] / mean;
+        if (r < ratio) cand.push_back({r, i});
+    }
+    sort(cand.begin(), cand.end());
+    if (static_cast<int>(cand.size()) > maxBits) cand.resize(maxBits);
+
+    // Every combination of flipped fuzzy bits
+    for (const auto& c : cand) {
+        size_t n = out.size();
+        for (size_t k = 0; k < n; ++k) out.push_back(out[k] ^ (1u << c.second));
+    }
+    return out;
+}
+
+// ─────────────────────────────────────────────────
 // Constants & Formats
 // ─────────────────────────────────────────────────
 
@@ -704,6 +750,13 @@ int main(int argc, char* argv[]) {
                 BitDB::compute_binary_code(emb.data(), rec.binary_code);
 
                 newSegmentChunks[segId].push_back(rec);
+                // Margin-fuzzy duplication into adjacent segments near hyperplane boundaries
+                for (uint32_t fs_id : fuzzy_segments(emb.data())) {
+                    if (fs_id == segId) continue;
+                    RawRecord dup = rec;
+                    dup.segment_id = fs_id;
+                    newSegmentChunks[fs_id].push_back(dup);
+                }
                 docChunkCount++;
             }
         }
@@ -815,6 +868,31 @@ int main(int argc, char* argv[]) {
         // Add new chunks
         for (auto& [segId, recs] : newSegmentChunks) {
             for (auto& r : recs) allRecords.push_back(r);
+        }
+
+        // ── Margin-Fuzzy Radix Duplication ──
+        // 1) Collapse duplicates (old fuzzy copies + new copies) to one logical record per chunk.
+        // 2) Re-expand each record into its primary segment plus fuzzy neighbour segments.
+        {
+            unordered_set<uint64_t> seen;
+            vector<RawRecord> unique;
+            unique.reserve(allRecords.size());
+            for (const auto& r : allRecords) {
+                if (seen.insert(r.text_offset).second) unique.push_back(r);
+            }
+            allRecords.clear();
+            for (const auto& r : unique) {
+                for (uint32_t s : fuzzy_segments(reinterpret_cast<const int8_t*>(r.embedding))) {
+                    RawRecord copy = r;
+                    copy.segment_id = s;
+                    allRecords.push_back(copy);
+                }
+            }
+            cout << "[*] Fuzzy duplication: " << unique.size() << " unique chunks -> "
+                 << allRecords.size() << " stored records ("
+                 << fixed << setprecision(2)
+                 << (unique.empty() ? 0.0 : double(allRecords.size()) / double(unique.size()))
+                 << "x)\n";
         }
 
         // Sort all chunks by segment_id

@@ -78,10 +78,11 @@ class WorkbenchApp:
         table.add_row("[6]", "Rebuild / Ingest Index", "Re-run physical vector ingestion & layout construction from papers")
         table.add_row("[7]", "Configure Gemini API Key", "Set or update your Google Gemini API key for advanced generative RAG")
         table.add_row("[8]", "Run Invariant & Stress Tests", "Execute C++ layouts, MIH, popcount, WAND, and query stress test suites")
+        table.add_row("[9]", "Industry-Standard Shootout", "Head-to-head: BitDB vs In-Memory HNSW vs DiskANN/Vamana vs IVF-PQ")
         table.add_row("[0]", "Exit Workbench", "Quit the interactive console application")
 
         console.print(table)
-        choice = Prompt.ask("[bold cyan]Enter choice[/]", choices=["1", "2", "3", "4", "5", "6", "7", "8", "0"], default="2")
+        choice = Prompt.ask("[bold cyan]Enter choice[/]", choices=["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"], default="9")
         return choice
 
     def action_switch_prototype(self):
@@ -534,9 +535,18 @@ class WorkbenchApp:
                 self.action_configure_gemini()
             elif choice == "8":
                 self.action_run_tests()
+            elif choice == "9":
+                self.action_industry_shootout()
             elif choice == "0":
                 console.print("\n[bold cyan]Exiting BitDB-Workbench. Goodbye![/]\n")
                 break
+
+    def action_industry_shootout(self):
+        console.clear()
+        from benchmarks.industry_shootout import IndustryShootout
+        runner = IndustryShootout()
+        runner.run_shootout()
+        Prompt.ask("\n[dim]Press Enter to return to main menu...[/]")
 
     def action_run_tests(self):
         console.clear()
