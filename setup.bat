@@ -24,6 +24,7 @@ REM Parse Command Line Arguments
 REM -----------------------------------------------------------------------------
 set "OPT_HELP=0"
 set "OPT_CPU=0"
+set "OPT_CUDA=0"
 set "OPT_PORTABLE=0"
 set "OPT_SKIP_BUILD=0"
 set "OPT_SKIP_MODELS=0"
@@ -36,6 +37,8 @@ set "OPT_FORCE=0"
 if "%~1"=="" goto :args_parsed
 if /I "%~1"=="-h" set "OPT_HELP=1"
 if /I "%~1"=="--help" set "OPT_HELP=1"
+if /I "%~1"=="--cuda" set "OPT_CUDA=1"
+if /I "%~1"=="--gpu" set "OPT_CUDA=1"
 if /I "%~1"=="--cpu" set "OPT_CPU=1"
 if /I "%~1"=="--torch-cpu" set "OPT_CPU=1"
 if /I "%~1"=="--portable" set "OPT_PORTABLE=1"
@@ -57,6 +60,7 @@ goto :start_setup
 echo Usage: setup.bat [OPTIONS]
 echo.
 echo Options:
+echo   --cuda, --gpu          Install PyTorch with CUDA 12.1 (for NVIDIA GPUs)
 echo   --cpu, --torch-cpu     Install CPU-only PyTorch (faster download, ~180MB)
 echo   --portable, --scalar   Build C++ binaries in scalar mode (without AVX2)
 echo   --skip-build           Skip compiling C++ native executables
@@ -304,17 +308,30 @@ if "%NEED_BITDB_VENV%"=="1" (
 )
 
 REM Install PyTorch and dependencies
-if "%OPT_CPU%"=="1" (
+set "HAS_NVIDIA=0"
+where nvidia-smi >nul 2>&1
+if %ERRORLEVEL% equ 0 set "HAS_NVIDIA=1"
+if exist "%SystemRoot%\System32\nvidia-smi.exe" set "HAS_NVIDIA=1"
+if exist "%ProgramFiles%\NVIDIA Corporation\NVSMI\nvidia-smi.exe" set "HAS_NVIDIA=1"
+
+if "%OPT_CUDA%"=="1" (
+    echo     [*] Installing PyTorch with CUDA 12.1 support [--cuda]...
+    "%BITDB_VENV%\Scripts\python.exe" -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
+) else if "%OPT_CPU%"=="1" (
     echo     [*] Installing PyTorch [CPU-only build via download.pytorch.org]...
     "%BITDB_VENV%\Scripts\python.exe" -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+) else if "%HAS_NVIDIA%"=="1" (
+    echo     [+] NVIDIA GPU hardware detected on system!
+    echo     [*] Installing PyTorch with CUDA 12.1 acceleration...
+    "%BITDB_VENV%\Scripts\python.exe" -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
 )
 
 echo     [*] Installing dependencies from BitDB\requirements.txt...
 "%BITDB_VENV%\Scripts\python.exe" -m pip install -r "%ROOT_DIR%\BitDB\requirements.txt"
 if errorlevel 1 (
     echo [!] WARNING: Failed to install some dependencies from BitDB\requirements.txt.
-    echo     Retrying core packages: torch sentence-transformers pymupdf numpy scikit-learn rich...
-    "%BITDB_VENV%\Scripts\python.exe" -m pip install torch sentence-transformers pymupdf numpy scikit-learn rich
+    echo     Retrying core packages: sentence-transformers pymupdf numpy scikit-learn rich...
+    "%BITDB_VENV%\Scripts\python.exe" -m pip install sentence-transformers pymupdf numpy scikit-learn rich
 )
 
 echo     [+] BitDB engine Python dependencies installed.

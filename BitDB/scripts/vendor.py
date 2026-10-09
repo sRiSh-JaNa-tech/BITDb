@@ -16,33 +16,130 @@ ov_model = None
 ov_tokenizer = None
 st_model = None
 
-# 1. Try Intel OpenVINO on iGPU (OpenCL / Level Zero)
-try:
-    import openvino as ov
-    core = ov.Core()
-    if "GPU" in core.available_devices and os.path.exists(_OV_MODEL_PATH):
+def _detect_nvidia_hardware() -> bool:
+    """Check if NVIDIA GPU hardware or drivers are present on the host."""
+    import shutil
+    if shutil.which("nvidia-smi") is not None:
+        return True
+    if os.name == "nt":
+        for p in [
+            r"C:\Windows\System32\nvidia-smi.exe",
+            r"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe",
+        ]:
+            if os.path.isfile(p):
+                return True
+    return False
+
+def _warn_nvidia_no_cuda(torch_ver: str):
+    print(f"[vendor.py] NOTICE: NVIDIA GPU detected on machine, but installed PyTorch ({torch_ver}) is CPU-only.", flush=True)
+    print(f"[vendor.py]         To enable NVIDIA CUDA acceleration, run in your environment:", flush=True)
+    print(f"[vendor.py]         pip install --upgrade torch torchvision --index-url https://download.pytorch.org/whl/cu121", flush=True)
+
+def _try_init_cuda() -> bool:
+    global backend_type, st_model
+    try:
+        import torch
+        if not torch.cuda.is_available():
+            if _detect_nvidia_hardware():
+                _warn_nvidia_no_cuda(getattr(torch, "__version__", "unknown"))
+            return False
+        
+        from sentence_transformers import SentenceTransformer
+        gpu_name = torch.cuda.get_device_name(0)
+        st_model = SentenceTransformer(_MODEL_NAME_OR_PATH, device="cuda", local_files_only=_HAS_LOCAL_MINILM)
+        st_model.eval()
+        for param in st_model.parameters():
+            param.requires_grad = False
+        backend_type = "cuda"
+        print(f"[vendor.py] Hardware Acceleration: NVIDIA CUDA ({gpu_name}) active.", flush=True)
+        return True
+    except Exception as e:
+        if os.environ.get("BITDB_DEBUG"):
+            print(f"[vendor.py] DEBUG: CUDA initialization failed: {e}", flush=True)
+        return False
+
+def _try_init_openvino(target_device: str = "GPU") -> bool:
+    global backend_type, ov_model, ov_tokenizer
+    try:
+        if not os.path.exists(_OV_MODEL_PATH):
+            return False
+        import openvino as ov
+        core = ov.Core()
+        avail = core.available_devices
+        if target_device not in avail:
+            return False
+        
         from transformers import AutoTokenizer
         from optimum.intel.openvino import OVModelForFeatureExtraction
         
         ov_tokenizer = AutoTokenizer.from_pretrained(_OV_MODEL_PATH, local_files_only=True)
-        ov_model = OVModelForFeatureExtraction.from_pretrained(_OV_MODEL_PATH, export=False, device="GPU")
-        backend_type = "openvino_gpu"
-        gpu_name = core.get_property("GPU", "FULL_DEVICE_NAME")
-        print(f"[vendor.py] Hardware Acceleration: OpenVINO iGPU ({gpu_name}) active.", flush=True)
-except Exception:
-    pass
+        ov_model = OVModelForFeatureExtraction.from_pretrained(_OV_MODEL_PATH, export=False, device=target_device)
+        dev_tag = f"openvino_{target_device.lower()}"
+        backend_type = dev_tag
+        dev_name = core.get_property(target_device, "FULL_DEVICE_NAME") if target_device in avail else target_device
+        print(f"[vendor.py] Hardware Acceleration: OpenVINO {target_device} ({dev_name}) active.", flush=True)
+        return True
+    except Exception as e:
+        if os.environ.get("BITDB_DEBUG"):
+            print(f"[vendor.py] DEBUG: OpenVINO {target_device} initialization failed: {e}", flush=True)
+        return False
 
-# 2. Fallback to CUDA Discrete GPU or standard CPU
-if backend_type == "cpu":
+def _try_init_mps() -> bool:
+    global backend_type, st_model
+    try:
+        import torch
+        if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+            from sentence_transformers import SentenceTransformer
+            st_model = SentenceTransformer(_MODEL_NAME_OR_PATH, device="mps", local_files_only=_HAS_LOCAL_MINILM)
+            st_model.eval()
+            for param in st_model.parameters():
+                param.requires_grad = False
+            backend_type = "mps"
+            print(f"[vendor.py] Hardware Acceleration: Apple Silicon MPS active.", flush=True)
+            return True
+    except Exception:
+        pass
+    return False
+
+def _init_cpu():
+    global backend_type, st_model
     import torch
     from sentence_transformers import SentenceTransformer
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    st_model = SentenceTransformer(_MODEL_NAME_OR_PATH, device=device, local_files_only=_HAS_LOCAL_MINILM)
+    st_model = SentenceTransformer(_MODEL_NAME_OR_PATH, device="cpu", local_files_only=_HAS_LOCAL_MINILM)
     st_model.eval()
     for param in st_model.parameters():
         param.requires_grad = False
-    backend_type = device
-    print(f"[vendor.py] Hardware Acceleration: Running on {device.upper()} (Weights Frozen, Eval Mode).", flush=True)
+    backend_type = "cpu"
+    print(f"[vendor.py] Hardware Acceleration: Running on CPU (Weights Frozen, Eval Mode).", flush=True)
+
+# Determine hardware accelerator: check override first, then priority chain
+forced_device = os.environ.get("BITDB_DEVICE", "").strip().lower()
+
+if forced_device in ("cuda", "gpu", "nvidia"):
+    if not _try_init_cuda():
+        print(f"[vendor.py] WARNING: BITDB_DEVICE={forced_device} requested, but CUDA unavailable. Falling back...", flush=True)
+        if not _try_init_openvino("GPU"):
+            _init_cpu()
+elif forced_device in ("openvino", "openvino_gpu", "igpu"):
+    if not _try_init_openvino("GPU"):
+        print(f"[vendor.py] WARNING: BITDB_DEVICE={forced_device} requested, but OpenVINO GPU unavailable. Falling back...", flush=True)
+        if not _try_init_cuda():
+            _init_cpu()
+elif forced_device in ("openvino_cpu",):
+    if not _try_init_openvino("CPU"):
+        _init_cpu()
+elif forced_device == "cpu":
+    _init_cpu()
+else:
+    # Auto-detection priority:
+    # 1. NVIDIA CUDA Discrete GPU (highest performance)
+    # 2. Intel OpenVINO GPU (iGPU / Arc dGPU)
+    # 3. Apple Silicon MPS
+    # 4. CPU Fallback
+    if not _try_init_cuda():
+        if not _try_init_openvino("GPU"):
+            if not _try_init_mps():
+                _init_cpu()
 
 # ─────────────────────────────────────────────────────────────────────
 # Embedding functions
@@ -52,7 +149,7 @@ def _encode_batch_np(sentences: list) -> np.ndarray:
     if not sentences:
         return np.zeros((0, 384), dtype=np.int8)
     
-    if backend_type == "openvino_gpu" and ov_model is not None:
+    if backend_type.startswith("openvino") and ov_model is not None:
         inputs = ov_tokenizer(sentences, padding=True, truncation=True, max_length=512, return_tensors="np")
         outputs = ov_model(**inputs)
         last_hidden = outputs.last_hidden_state

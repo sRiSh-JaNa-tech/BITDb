@@ -75,7 +75,7 @@ From the repository root (parent directory), run:
 ```cmd
 .\setup.bat
 ```
-*(Options: `.\setup.bat --cpu` for lightweight CPU PyTorch, `.\setup.bat --portable` for scalar non-AVX2 fallback, or `.\setup.bat --verify` to run all invariant tests upon completion).*
+*(Options: `.\setup.bat --cuda` for NVIDIA GPU acceleration, `.\setup.bat --cpu` for lightweight CPU PyTorch, `.\setup.bat --portable` for scalar non-AVX2 fallback, or `.\setup.bat --verify` to run all invariant tests upon completion).*
 
 This automatically:
 - Validates 64-bit Python 3.11+ and C++ compiler (MSVC `cl` or MinGW-w64 `g++`).
