@@ -70,14 +70,27 @@ BitDB/
 
 ## Quick Start
 
-### 1. Build All Binaries
+### 1. One-Click Environment Setup (New Laptop / Clean Machine)
+From the repository root (parent directory), run:
+```cmd
+.\setup.bat
+```
+*(Options: `.\setup.bat --cpu` for lightweight CPU PyTorch, `.\setup.bat --portable` for scalar non-AVX2 fallback, or `.\setup.bat --verify` to run all invariant tests upon completion).*
+
+This automatically:
+- Validates 64-bit Python 3.11+ and C++ compiler (MSVC `cl` or MinGW-w64 `g++`).
+- Auto-initializes Visual Studio Build Tools environment if not already in PATH.
+- Configures isolated virtual environments (`BitDB\bitdb\` and `BitDB-Workbench\.venv\`) with all dependencies.
+- Pre-downloads and caches `all-MiniLM-L6-v2` embedding weights directly into `BitDB\models\local_minilm\`.
+- Compiles all 7 native C++ targets (`Build.exe`, `BitDBSearch.exe`, `Watchdog.exe`, `HaltonProbes.exe`, `print_catalog.exe`, `print_segment_dir.exe`, `test_suite.exe`).
+
+### 2. Manual Build (Optional)
 ```cmd
 cd BitDB
 .\build.bat
 ```
-Compiles all 7 native targets (`Build.exe`, `BitDBSearch.exe`, `Watchdog.exe`, `HaltonProbes.exe`, `print_catalog.exe`, `print_segment_dir.exe`, `test_suite.exe`) with AVX2 and hardware POPCNT optimizations.
 
-### 2. Ingest PDF Documents
+### 3. Ingest PDF Documents
 Place PDFs into `BitDB\ingestor\` and run:
 ```cmd
 build\Build.exe

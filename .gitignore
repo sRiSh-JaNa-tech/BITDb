@@ -26,7 +26,8 @@ htmlcov/
 .venv/
 venv/
 env/
-ENV/
+.env
+**/.env
 
 # Database Storage & Model Downloads
 BitDB/bitdb/
