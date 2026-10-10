@@ -35,7 +35,7 @@ def _warn_nvidia_no_cuda(torch_ver: str):
     print(f"[vendor.py]         To enable NVIDIA CUDA acceleration, run in your environment:", flush=True)
     print(f"[vendor.py]         pip install --upgrade torch torchvision --index-url https://download.pytorch.org/whl/cu121", flush=True)
 
-def _try_init_cuda() -> bool:
+def _try_init_cuda(preferred_device: str = None) -> bool:
     global backend_type, st_model
     try:
         import torch
@@ -44,44 +44,174 @@ def _try_init_cuda() -> bool:
                 _warn_nvidia_no_cuda(getattr(torch, "__version__", "unknown"))
             return False
         
+        target_dev = "cuda"
+        dev_idx = 0
+        if preferred_device:
+            pref = preferred_device.strip().lower()
+            digits = "".join([c for c in pref if c.isdigit()])
+            if digits:
+                idx = int(digits)
+                if idx < torch.cuda.device_count():
+                    target_dev = f"cuda:{idx}"
+                    dev_idx = idx
+
         from sentence_transformers import SentenceTransformer
-        gpu_name = torch.cuda.get_device_name(0)
-        st_model = SentenceTransformer(_MODEL_NAME_OR_PATH, device="cuda", local_files_only=_HAS_LOCAL_MINILM)
+        gpu_name = torch.cuda.get_device_name(dev_idx)
+        st_model = SentenceTransformer(_MODEL_NAME_OR_PATH, device=target_dev, local_files_only=_HAS_LOCAL_MINILM)
         st_model.eval()
         for param in st_model.parameters():
             param.requires_grad = False
-        backend_type = "cuda"
-        print(f"[vendor.py] Hardware Acceleration: NVIDIA CUDA ({gpu_name}) active.", flush=True)
+        backend_type = "cuda" if target_dev == "cuda" else target_dev
+        print(f"[vendor.py] Hardware Acceleration: NVIDIA CUDA {target_dev} ({gpu_name}) active.", flush=True)
         return True
     except Exception as e:
         if os.environ.get("BITDB_DEBUG"):
             print(f"[vendor.py] DEBUG: CUDA initialization failed: {e}", flush=True)
         return False
 
-def _try_init_openvino(target_device: str = "GPU") -> bool:
+def _enumerate_openvino_gpus(core):
+    """
+    Enumerate all available GPU devices in OpenVINO with their attributes:
+    Returns list of dicts:
+    [
+        {
+            "id": "GPU.1",
+            "name": "Intel(R) Arc(TM) A770 Graphics (dGPU)",
+            "is_discrete": True,
+            "is_integrated": False,
+            "aliases": {"gpu1", "gpu.1", "dgpu", "discrete"}
+        }, ...
+    ]
+    Sorted so that Discrete GPUs (dGPU) come first, followed by Integrated GPUs (iGPU).
+    """
+    gpu_dev_ids = []
+    
+    # 1. Check devices in core.available_devices
+    for dev in core.available_devices:
+        if dev.startswith("GPU"):
+            gpu_dev_ids.append(dev)
+            
+    # 2. Check sub-devices via AVAILABLE_DEVICES property on "GPU"
+    try:
+        sub_ids = core.get_property("GPU", "AVAILABLE_DEVICES")
+        for sub in sub_ids:
+            cand = f"GPU.{sub}"
+            if cand not in gpu_dev_ids:
+                gpu_dev_ids.append(cand)
+    except Exception:
+        pass
+        
+    # If sub-devices like GPU.0 or GPU.1 exist, drop bare "GPU" to avoid duplicates
+    if any("." in d for d in gpu_dev_ids) and "GPU" in gpu_dev_ids:
+        gpu_dev_ids.remove("GPU")
+        
+    # If no specific GPU found yet, fall back to "GPU" if supported
+    if not gpu_dev_ids and "GPU" in core.available_devices:
+        gpu_dev_ids.append("GPU")
+        
+    devices_info = []
+    for dev_id in gpu_dev_ids:
+        try:
+            name = core.get_property(dev_id, "FULL_DEVICE_NAME")
+        except Exception:
+            name = dev_id
+            
+        try:
+            raw_type = str(core.get_property(dev_id, "DEVICE_TYPE")).upper()
+        except Exception:
+            raw_type = ""
+            
+        name_upper = name.upper()
+        is_discrete = ("DISCRETE" in raw_type) or ("DGPU" in name_upper) or ("ARC" in name_upper)
+        is_integrated = ("INTEGRATED" in raw_type) or ("IGPU" in name_upper)
+        
+        # Build normalized aliases for matching (e.g. 'gpu0', 'gpu.0', 'igpu', 'gpu1', 'gpu.1', 'dgpu')
+        aliases = {
+            dev_id.lower(),
+            dev_id.replace(".", "").lower(),
+            dev_id.replace(":", "").lower(),
+        }
+        if is_discrete:
+            aliases.add("dgpu")
+            aliases.add("discrete")
+        if is_integrated:
+            aliases.add("igpu")
+            aliases.add("integrated")
+            
+        devices_info.append({
+            "id": dev_id,
+            "name": name,
+            "is_discrete": is_discrete,
+            "is_integrated": is_integrated,
+            "aliases": aliases,
+        })
+        
+    # Sort priority: Discrete GPUs (dGPU) first, then Integrated GPUs (iGPU)
+    devices_info.sort(key=lambda d: (not d["is_discrete"], d["id"]))
+    return devices_info
+
+def _try_init_openvino(preferred_device: str = None) -> bool:
     global backend_type, ov_model, ov_tokenizer
     try:
         if not os.path.exists(_OV_MODEL_PATH):
             return False
         import openvino as ov
         core = ov.Core()
-        avail = core.available_devices
-        if target_device not in avail:
-            return False
         
+        # If requesting CPU explicitly
+        if preferred_device and preferred_device.strip().upper() == "CPU":
+            if "CPU" not in core.available_devices:
+                return False
+            from transformers import AutoTokenizer
+            from optimum.intel.openvino import OVModelForFeatureExtraction
+            ov_tokenizer = AutoTokenizer.from_pretrained(_OV_MODEL_PATH, local_files_only=True)
+            ov_model = OVModelForFeatureExtraction.from_pretrained(_OV_MODEL_PATH, export=False, device="CPU")
+            backend_type = "openvino_cpu"
+            cpu_name = core.get_property("CPU", "FULL_DEVICE_NAME")
+            print(f"[vendor.py] Hardware Acceleration: OpenVINO CPU ({cpu_name}) active.", flush=True)
+            return True
+            
+        gpus = _enumerate_openvino_gpus(core)
+        if not gpus:
+            return False
+            
+        # Reorder candidates based on preferred_device if provided
+        candidate_order = list(gpus)
+        if preferred_device:
+            pref = preferred_device.strip().lower()
+            matched = []
+            unmatched = []
+            for g in gpus:
+                if (pref in g["aliases"]) or (pref == g["id"].lower()) or (pref == g["name"].lower()) or (pref in g["id"].lower()):
+                    matched.append(g)
+                else:
+                    unmatched.append(g)
+            if matched:
+                candidate_order = matched + unmatched
+                
         from transformers import AutoTokenizer
         from optimum.intel.openvino import OVModelForFeatureExtraction
         
-        ov_tokenizer = AutoTokenizer.from_pretrained(_OV_MODEL_PATH, local_files_only=True)
-        ov_model = OVModelForFeatureExtraction.from_pretrained(_OV_MODEL_PATH, export=False, device=target_device)
-        dev_tag = f"openvino_{target_device.lower()}"
-        backend_type = dev_tag
-        dev_name = core.get_property(target_device, "FULL_DEVICE_NAME") if target_device in avail else target_device
-        print(f"[vendor.py] Hardware Acceleration: OpenVINO {target_device} ({dev_name}) active.", flush=True)
-        return True
+        # Try candidates in order (dGPU first, then iGPU fallback)
+        for target_gpu in candidate_order:
+            dev_id = target_gpu["id"]
+            dev_name = target_gpu["name"]
+            tier = "dGPU" if target_gpu["is_discrete"] else ("iGPU" if target_gpu["is_integrated"] else "GPU")
+            try:
+                ov_tokenizer = AutoTokenizer.from_pretrained(_OV_MODEL_PATH, local_files_only=True)
+                ov_model = OVModelForFeatureExtraction.from_pretrained(_OV_MODEL_PATH, export=False, device=dev_id)
+                backend_type = f"openvino_{dev_id.lower()}"
+                print(f"[vendor.py] Hardware Acceleration: OpenVINO {dev_id} ({dev_name}) [{tier}] active.", flush=True)
+                return True
+            except Exception as e_dev:
+                if os.environ.get("BITDB_DEBUG"):
+                    print(f"[vendor.py] DEBUG: Failed to initialize OpenVINO on {dev_id}: {e_dev}", flush=True)
+                continue
+                
+        return False
     except Exception as e:
         if os.environ.get("BITDB_DEBUG"):
-            print(f"[vendor.py] DEBUG: OpenVINO {target_device} initialization failed: {e}", flush=True)
+            print(f"[vendor.py] DEBUG: OpenVINO initialization failed: {e}", flush=True)
         return False
 
 def _try_init_mps() -> bool:
@@ -115,29 +245,49 @@ def _init_cpu():
 # Determine hardware accelerator: check override first, then priority chain
 forced_device = os.environ.get("BITDB_DEVICE", "").strip().lower()
 
-if forced_device in ("cuda", "gpu", "nvidia"):
+if forced_device in ("cuda", "nvidia"):
     if not _try_init_cuda():
         print(f"[vendor.py] WARNING: BITDB_DEVICE={forced_device} requested, but CUDA unavailable. Falling back...", flush=True)
-        if not _try_init_openvino("GPU"):
+        if not _try_init_openvino():
             _init_cpu()
-elif forced_device in ("openvino", "openvino_gpu", "igpu"):
-    if not _try_init_openvino("GPU"):
+elif forced_device in ("dgpu", "discrete"):
+    # Try discrete CUDA GPU first, then OpenVINO discrete GPU (e.g. Intel Arc dGPU)
+    if not _try_init_cuda(preferred_device="dgpu"):
+        if not _try_init_openvino(preferred_device="dgpu"):
+            _init_cpu()
+elif forced_device in ("igpu", "integrated"):
+    # Target integrated GPU
+    if not _try_init_openvino(preferred_device="igpu"):
+        _init_cpu()
+elif forced_device.startswith("gpu") or forced_device.startswith("cuda:"):
+    # Specific GPU target like 'gpu0', 'gpu1', 'gpu.0', 'gpu.1', 'cuda:0', 'cuda:1'
+    if forced_device.startswith("cuda:"):
+        if not _try_init_cuda(preferred_device=forced_device):
+            _init_cpu()
+    else:
+        # e.g. gpu0, gpu1, gpu.0, gpu.1
+        # Try OpenVINO first (e.g. GPU.0 / GPU.1)
+        if not _try_init_openvino(preferred_device=forced_device):
+            if not _try_init_cuda(preferred_device=forced_device):
+                _init_cpu()
+elif forced_device in ("openvino", "openvino_gpu"):
+    if not _try_init_openvino():
         print(f"[vendor.py] WARNING: BITDB_DEVICE={forced_device} requested, but OpenVINO GPU unavailable. Falling back...", flush=True)
         if not _try_init_cuda():
             _init_cpu()
 elif forced_device in ("openvino_cpu",):
-    if not _try_init_openvino("CPU"):
+    if not _try_init_openvino(preferred_device="CPU"):
         _init_cpu()
 elif forced_device == "cpu":
     _init_cpu()
 else:
     # Auto-detection priority:
     # 1. NVIDIA CUDA Discrete GPU (highest performance)
-    # 2. Intel OpenVINO GPU (iGPU / Arc dGPU)
+    # 2. Intel OpenVINO GPU (prioritizes dGPU over iGPU automatically)
     # 3. Apple Silicon MPS
     # 4. CPU Fallback
     if not _try_init_cuda():
-        if not _try_init_openvino("GPU"):
+        if not _try_init_openvino():
             if not _try_init_mps():
                 _init_cpu()
 
