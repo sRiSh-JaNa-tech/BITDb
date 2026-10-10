@@ -106,7 +106,7 @@ class Prototype4Adapter(BasePrototypeAdapter):
             extra_details=extra_details
         )
 
-    def search(self, query: str, top_k: int = 5, probes: int = 4) -> SearchResult:
+    def search(self, query: str, top_k: int = 5, probes: int = 256) -> SearchResult:
         if not self.search_bin.exists():
             return SearchResult(
                 query=query,
@@ -151,7 +151,7 @@ class Prototype4Adapter(BasePrototypeAdapter):
     # ── Persistent warm daemon (fair-latency mode) ─────────────────────────
     _SENTINEL = "[BITDB_QUERY_DONE]"
 
-    def start_daemon(self, probes: int = 4, timeout: float = 180.0) -> float:
+    def start_daemon(self, probes: int = 256, timeout: float = 180.0) -> float:
         """Launches BitDBSearch in interactive mode and waits until the model is warm.
         Returns the one-time startup cost in ms (process launch + Python init + model warm-up)."""
         import threading, time
@@ -195,13 +195,12 @@ class Prototype4Adapter(BasePrototypeAdapter):
                     raise TimeoutError("BitDB daemon did not respond")
                 self._cv.wait(timeout=min(remaining, 0.5))
 
-    def search_persistent(self, query: str, top_k: int = 5, probes: int = 4) -> SearchResult:
+    def search_persistent(self, query: str, top_k: int = 5, probes: int = 256) -> SearchResult:
         """Runs a query against the already-warm daemon (no process startup, no model load)."""
-        if getattr(self, "_proc", None) is None or self._proc.poll() is not None \
-                or getattr(self, "_daemon_probes", None) != probes:
+        if getattr(self, "_proc", None) is None or self._proc.poll() is not None:
             self.start_daemon(probes)
         try:
-            line = f"{query} --K {top_k}\n"
+            line = f"{query} --K {top_k} --probes {probes}\n"
             self._proc.stdin.write(line.encode("utf-8"))
             self._proc.stdin.flush()
             raw = self._read_until((self._SENTINEL + "\r\n").encode(), 120.0) if False else \

@@ -49,12 +49,17 @@ class IndustryShootout:
         self.flat_engine = FlatEngine(self.corpus_manager)
 
         # Load adapters
-        self.adapters: Dict[str, BasePrototypeAdapter] = {
-            "BitDB-P4": get_adapter("Prototype-4"),
-            "HNSW": get_adapter("Industry-HNSW"),
-            "IVF-PQ": get_adapter("Industry-IVF-PQ"),
-            "ChromaDB": get_adapter("Industry-ChromaDB")
-        }
+        self.adapters: Dict[str, BasePrototypeAdapter] = {}
+        for name, key in [
+            ("BitDB-P4", "Prototype-4"),
+            ("HNSW", "Industry-HNSW"),
+            ("IVF-PQ", "Industry-IVF-PQ"),
+            ("ChromaDB", "Industry-ChromaDB")
+        ]:
+            try:
+                self.adapters[name] = get_adapter(key)
+            except Exception as e:
+                console.print(f"[dim yellow]Notice: Skipping {name} baseline ({e})[/]")
 
     def _chunk_key(self, item: Any) -> Optional[int]:
         """Resolves a retrieved item to its exact corpus chunk identity (pdf_text.bin offset)."""
@@ -89,7 +94,7 @@ class IndustryShootout:
         return hits / float(k)
 
 
-    def run_shootout(self, top_k: int = 5, probes: int = 4) -> Dict[str, Any]:
+    def run_shootout(self, top_k: int = 10, probes: int = 256) -> Dict[str, Any]:
         console.print(Panel(
             "[bold cyan]== BitDB vs. Industry-Standard Designs: Comprehensive Shootout ==[/]\n"
             "[dim]Evaluating BitDB (ER2 Columnar Extents) against In-Memory HNSW, DiskANN (Vamana), and IVF-PQ (SPANN)[/]",
@@ -311,5 +316,11 @@ class IndustryShootout:
             console.print(f"[dim yellow]Notice: Plot generation skipped ({e})[/]")
 
 if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="BitDB Industry Benchmark Shootout")
+    parser.add_argument("--probes", type=int, default=256, help="Probes for BitDB (default: 256 for 100% recall)")
+    parser.add_argument("--top-k", type=int, default=10, help="Top K results (default: 10)")
+    args = parser.parse_args()
+
     runner = IndustryShootout()
-    runner.run_shootout(top_k=10, probes=32)
+    runner.run_shootout(top_k=args.top_k, probes=args.probes)

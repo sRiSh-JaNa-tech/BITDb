@@ -347,7 +347,7 @@ public:
         cout << "========================================================================================\n\n";
     }
 
-    void executeQuery(const string& queryText, int topK = 5, size_t numProbes = 4, bool jsonOutput = false) {
+    void executeQuery(const string& queryText, int topK = 5, size_t numProbes = 256, bool jsonOutput = false) {
         if (!ready) return;
 
         auto tTotal0 = chrono::high_resolution_clock::now();
@@ -377,62 +377,92 @@ public:
         // Multi-probe routing ranks the 8 segment-routing hyperplane margins and visits adjacent
         // 1-bit and 2-bit neighbor segment IDs up to numProbes partitions.
         // NOTE: numProbes specifies the count of partition segment IDs probed, not 32 signature dimensions.
-        //
-        // numProbes=1  → exact primary segment only (fastest, lowest recall)
-        // numProbes=8+ → primary segment + top uncertain 1-bit and 2-bit neighbor segment IDs
-
+        // ─── Step 2: Intelligent Geometric & MIH Multi-Probe Segment Ranking ───
+        // Uses 384-dimensional Cauchy-Schwarz upper bounds, 32-bit Multi-Index Hashing (MIH)
+        // substring hits, and Voronoi hyperplane margins to rank segment partitions by true score potential.
         float margins[P3_NUM_PROBES];
         uint32_t qMask = BitDB::compute_probe_bitmask_and_margins(queryVec.data(), margins);
-        vector<uint32_t> segsToSearch;
+        uint32_t baseSeg = BitDB::signature_to_segment(qMask);
 
-        // Always add the primary exact-match segment
-        {
-            uint32_t baseSeg = BitDB::signature_to_segment(qMask);
-            segsToSearch.push_back(baseSeg);
-        }
+        struct SegCandidate {
+            uint32_t seg_id;
+            float    max_bound;      // Maximum Cauchy-Schwarz upper bound across extents in segment
+            int      mih_matches;    // Number of 8-bit substrings matching in 32-bit MIH table
+            float    margin_penalty; // Hyperplane margin penalty across lowest 8 bits
+            bool     is_primary;
+        };
 
-        if (numProbes > 1) {
-            // Rank all 255 other segments by their MIH margin penalty (sum of absolute distances
-            // to the hyperplanes for bits that are flipped compared to the primary segment).
-            struct SegMarginRank {
-                float penalty;
-                uint32_t seg_id;
-            };
-            vector<SegMarginRank> otherSegs;
-            otherSegs.reserve(255);
-            
-            uint32_t baseSeg = BitDB::signature_to_segment(qMask);
-            for (uint32_t s = 0; s < 256; ++s) {
-                if (s == baseSeg) continue;
-                
-                float penalty = 0.0f;
-                uint32_t diff = s ^ baseSeg;
-                for (int i = 0; i < 8; ++i) {
-                    if ((diff >> i) & 1) {
-                        penalty += margins[i];
+        vector<SegCandidate> candidates;
+        candidates.reserve(NUM_SEGMENTS);
+
+        for (uint32_t s = 0; s < NUM_SEGMENTS; ++s) {
+            if (segDir[s].chunk_count == 0 && segDir[s].ext_chain_head == 0) continue;
+
+            float max_bound = -1e9f;
+            if (segDir[s].chunk_count > 0) {
+                float q_dot_c = 0.0f;
+                for (uint32_t d = 0; d < DIMS; ++d) {
+                    q_dot_c += static_cast<float>(queryVec[d]) * segDir[s].centroid[d];
+                }
+                max_bound = q_dot_c + query_len * segDir[s].max_radius;
+            }
+
+            uint32_t extIdx = segDir[s].ext_chain_head;
+            while (extIdx > 0 && extIdx <= extents.size()) {
+                const auto& enode = extents[extIdx - 1];
+                float q_dot_c = 0.0f;
+                for (uint32_t d = 0; d < DIMS; ++d) {
+                    q_dot_c += static_cast<float>(queryVec[d]) * enode.centroid[d];
+                }
+                float b = q_dot_c + query_len * enode.max_radius;
+                if (b > max_bound) max_bound = b;
+                extIdx = enode.next_extent_idx;
+            }
+
+            int mih_hits = 0;
+            if (hasMih) {
+                for (int m = 0; m < 4; ++m) {
+                    uint8_t sub_val = static_cast<uint8_t>((qMask >> (m * 8)) & 0xFF);
+                    if ((mih_tables[m][sub_val][s / 8] >> (s % 8)) & 1) {
+                        mih_hits++;
                     }
                 }
-                otherSegs.push_back({penalty, s});
             }
-            
-            // Sort by lowest margin penalty (closest to the hyperplane boundary)
-            std::sort(otherSegs.begin(), otherSegs.end(),
-                [](const SegMarginRank& a, const SegMarginRank& b) { return a.penalty < b.penalty; });
-                
-            for (const auto& item : otherSegs) {
-                if (segsToSearch.size() >= numProbes) break;
-                // Only probe segments that actually contain data
-                if (segDir[item.seg_id].chunk_count > 0 || segDir[item.seg_id].ext_chain_head > 0) {
-                    segsToSearch.push_back(item.seg_id);
+
+            float penalty = 0.0f;
+            uint32_t diff = s ^ baseSeg;
+            for (int i = 0; i < 8; ++i) {
+                if ((diff >> i) & 1) {
+                    penalty += margins[i];
                 }
             }
+
+            candidates.push_back({s, max_bound, mih_hits, penalty, (s == baseSeg)});
+        }
+
+        // Sort candidates by true score potential:
+        // Cauchy-Schwarz maximum score bound as primary metric, boosted by MIH substring matches
+        // and lower margin penalty. Primary exact Voronoi segment is prioritized.
+        std::sort(candidates.begin(), candidates.end(), [](const SegCandidate& a, const SegCandidate& b) {
+            if (a.is_primary != b.is_primary) return a.is_primary;
+            float scoreA = a.max_bound + (a.mih_matches > 0 ? 500.0f * a.mih_matches : 0.0f) - 20.0f * a.margin_penalty;
+            float scoreB = b.max_bound + (b.mih_matches > 0 ? 500.0f * b.mih_matches : 0.0f) - 20.0f * b.margin_penalty;
+            return scoreA > scoreB;
+        });
+
+        vector<uint32_t> segsToSearch;
+        size_t probeLimit = (numProbes > 0) ? numProbes : candidates.size();
+        for (const auto& c : candidates) {
+            if (segsToSearch.size() >= probeLimit) break;
+            segsToSearch.push_back(c.seg_id);
         }
 
         cout << "[Search] Probing " << segsToSearch.size() << " segment partition(s) (numProbes=" << numProbes << " segment IDs): [";
-        for (size_t s_i = 0; s_i < segsToSearch.size(); ++s_i) {
+        for (size_t s_i = 0; s_i < min(segsToSearch.size(), (size_t)32); ++s_i) {
             cout << (s_i > 0 ? ", " : "") << segsToSearch[s_i];
         }
-        cout << "] via margin-ranked Voronoi routing\n";
+        if (segsToSearch.size() > 32) cout << ", ... (" << segsToSearch.size() << " total)";
+        cout << "] via Cauchy-Schwarz & MIH-guided routing\n";
 
 
 
@@ -452,9 +482,29 @@ public:
         uint32_t totalCandidates = 0;
         uint64_t totalBytesRead = 0;
 
+        unordered_map<uint32_t, float> segMaxBounds;
+        segMaxBounds.reserve(candidates.size());
+        for (const auto& c : candidates) segMaxBounds[c.seg_id] = c.max_bound;
+
         for (uint32_t segId : segsToSearch) {
             const SegEntry& seg = segDir[segId];
             if (seg.chunk_count == 0 && seg.ext_chain_head == 0) continue;
+
+            // Segment-level Cauchy-Schwarz WAND Early Pruning:
+            // If top-K heap is full and the maximum potential score across this entire segment
+            // cannot beat the current heap minimum, skip the entire segment with ZERO disk reads.
+            if (minHeap.size() == static_cast<size_t>(topK)) {
+                auto it = segMaxBounds.find(segId);
+                if (it != segMaxBounds.end() && (it->second + 1.0f) < static_cast<float>(minHeap.top().score)) {
+                    totalCandidates += seg.chunk_count;
+                    uint32_t extIdx = seg.ext_chain_head;
+                    while (extIdx > 0 && extIdx <= extents.size()) {
+                        totalCandidates += extents[extIdx - 1].chunk_count;
+                        extIdx = extents[extIdx - 1].next_extent_idx;
+                    }
+                    continue;
+                }
+            }
 
             vector<ExtentNode> segExtents;
             if (seg.chunk_count > 0) {
@@ -482,7 +532,7 @@ public:
                 float max_score_bound = q_dot_c + query_len * node.max_radius;
 
                 // Safe Early-Exit Pruning (Zero I/O if bound cannot exceed current minHeap threshold)
-                if (minHeap.size() == static_cast<size_t>(topK) && max_score_bound < static_cast<float>(minHeap.top().score)) {
+                if (minHeap.size() == static_cast<size_t>(topK) && (max_score_bound + 1.0f) < static_cast<float>(minHeap.top().score)) {
                     totalCandidates += node.chunk_count; // Tally bypassed candidates for telemetry
                     continue;
                 }
@@ -749,7 +799,7 @@ int main(int argc, char* argv[]) {
     bool jsonOutput = false;
     string queryText = "";
     int topK = 5;
-    size_t numProbes = 4;
+    size_t numProbes = 256;
     int positionalNumericArgs = 0;
 
     for (int i = 1; i < argc; ++i) {
@@ -859,6 +909,15 @@ int main(int argc, char* argv[]) {
             }
 
             int currentTopK = topK;
+            size_t currentProbes = numProbes;
+            size_t pPos = line.rfind("--probes ");
+            if (pPos != string::npos) {
+                try {
+                    currentProbes = static_cast<size_t>(std::clamp(stoi(line.substr(pPos + 9)), 1, 256));
+                    line = line.substr(0, pPos);
+                    while (!line.empty() && line.back() == ' ') line.pop_back();
+                } catch (...) {}
+            }
             size_t kPos = line.rfind("--K ");
             if (kPos != string::npos) {
                 try {
@@ -868,7 +927,7 @@ int main(int argc, char* argv[]) {
                 } catch (...) {}
             }
 
-            engine.executeQuery(line, currentTopK, numProbes, jsonOutput);
+            engine.executeQuery(line, currentTopK, currentProbes, jsonOutput);
             cout << "[BITDB_QUERY_DONE]" << endl;
         }
     } else {
