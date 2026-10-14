@@ -22,10 +22,24 @@ DATA_DIR = os.path.join(PROJECT_ROOT, 'DataStorage')
 OUTPUT_DIR = os.path.join(PROJECT_ROOT, 'eda_output')
 
 def load_segment_storage_sizes():
-    """Loads stored chunks for all 256 segments from segment_dir.bin"""
+    """Loads stored chunks for all 256 segments from segment_dir.bin and segment_extents.bin"""
     seg_dir_path = os.path.join(DATA_DIR, "segment_dir.bin")
+    seg_ext_path = os.path.join(DATA_DIR, "segment_extents.bin")
     if not os.path.exists(seg_dir_path):
         raise FileNotFoundError(f"Missing {seg_dir_path}")
+
+    ext_counts = []
+    ext_nexts = []
+    if os.path.exists(seg_ext_path):
+        with open(seg_ext_path, "rb") as ef:
+            ext_bytes = ef.read()
+            ext_entry_size = 8 + 4 + 4 + 384 * 4 + 4
+            num_exts = len(ext_bytes) // ext_entry_size
+            for i in range(num_exts):
+                e = ext_bytes[i * ext_entry_size : (i + 1) * ext_entry_size]
+                _, count, next_idx = struct.unpack("<QII", e[:16])
+                ext_counts.append(count)
+                ext_nexts.append(next_idx)
 
     stored_chunks = np.zeros(256, dtype=int)
     with open(seg_dir_path, "rb") as f:
@@ -34,7 +48,12 @@ def load_segment_storage_sizes():
         for seg_id in range(num_segs):
             entry = f.read(8 + 4 + 4 + 384 * 4 + 4)
             offset, count, chain = struct.unpack("<QII", entry[:16])
-            stored_chunks[seg_id] = count
+            total = count
+            c = chain
+            while c > 0 and c <= len(ext_counts):
+                total += ext_counts[c - 1]
+                c = ext_nexts[c - 1]
+            stored_chunks[seg_id] = total
     return stored_chunks
 
 def get_or_run_workload_snapshots(checkpoints=[50, 100, 175, 250]):
@@ -59,9 +78,9 @@ def generate_heatmaps(stored_chunks, checkpoint_snapshots, output_dir=OUTPUT_DIR
 
     from matplotlib.colors import PowerNorm
 
-    # Define balanced bins for Segment Storage Size (X-Axis) based on actual corpus percentiles
-    size_bins = [0, 25, 45, 65, 85, 200]
-    size_bin_labels = ["0-25\n(Cold)", "26-45\n(Low)", "46-65\n(Medium)", "66-85\n(High)", "86+\n(Peak)"]
+    # Define balanced bins for Segment Storage Size (X-Axis) based on actual corpus distribution (1,200 to 3,500 chunks)
+    size_bins = [0, 1600, 1900, 2200, 2500, 5000]
+    size_bin_labels = ["<1.6k\n(Low)", "1.6k–1.9k\n(Med-Low)", "1.9k–2.2k\n(Medium)", "2.2k–2.5k\n(Med-High)", "2.5k+\n(Peak)"]
     num_x_bins = len(size_bin_labels)
 
     # 4-panel figure (2x2 grid)
@@ -137,8 +156,9 @@ def generate_heatmaps(stored_chunks, checkpoint_snapshots, output_dir=OUTPUT_DIR
         ax.set_yticklabels(y_labels_inverted, fontsize=10, fontweight='bold')
 
         # Pearson correlation and segment metrics
-        corr = np.corrcoef(stored_chunks, hits)[0, 1] if np.std(hits) > 0 else 0.0
-        large_segs_mask = (stored_chunks > 40)
+        corr = np.corrcoef(stored_chunks, hits)[0, 1] if np.std(hits) > 0 and np.std(stored_chunks) > 0 else 0.0
+        med_chunks = int(np.median(stored_chunks))
+        large_segs_mask = (stored_chunks > med_chunks)
         hits_in_large = np.sum(hits[large_segs_mask])
         total_hits = np.sum(hits)
         pct_in_large = (hits_in_large / total_hits * 100) if total_hits > 0 else 0
@@ -147,7 +167,7 @@ def generate_heatmaps(stored_chunks, checkpoint_snapshots, output_dir=OUTPUT_DIR
         # Title includes clean telemetry summary without overlapping any heatmap cells
         ax.set_title(
             f"Workload Set: {cp} Prompts ({total_hits} Total Probes)\n"
-            f"Correlation (r): {corr:.3f}   |   >40 Chunks: {pct_in_large:.1f}% hits   |   Cold (0 hits): {cold_count}/256 segs", 
+            f"Correlation (r): {corr:.3f}   |   >{med_chunks} Chunks: {pct_in_large:.1f}% hits   |   Cold (0 hits): {cold_count}/256 segs", 
             fontsize=11, fontweight='bold', pad=10
         )
         ax.set_xlabel("Segment Storage Size (Stored Chunks)", fontsize=11, fontweight='bold')

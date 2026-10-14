@@ -1,0 +1,11 @@
+{
+  "total_candidates": 6935,
+  "scored_simd": 6056,
+  "bypassed_cs": 879,
+  "latency_metrics": {
+    "embed": 15.73,
+    "disk": 6.41,
+    "fetch": 0.2,
+    "segs_probed": 4
+  }
+}

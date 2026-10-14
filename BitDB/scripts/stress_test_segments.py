@@ -29,10 +29,24 @@ OUTPUT_DIR = os.path.join(PROJECT_ROOT, 'eda_output')
 SEARCH_BIN = os.path.join(BUILD_DIR, 'BitDBSearch.exe')
 
 def load_segment_catalog():
-    """Loads segment sizes and chained extent pointers from segment_dir.bin"""
+    """Loads segment sizes and chained extent pointers from segment_dir.bin and segment_extents.bin"""
     seg_dir_path = os.path.join(DATA_DIR, "segment_dir.bin")
+    seg_ext_path = os.path.join(DATA_DIR, "segment_extents.bin")
     if not os.path.exists(seg_dir_path):
         raise FileNotFoundError(f"Missing {seg_dir_path}")
+
+    ext_counts = []
+    ext_nexts = []
+    if os.path.exists(seg_ext_path):
+        with open(seg_ext_path, "rb") as ef:
+            ext_bytes = ef.read()
+            ext_entry_size = 8 + 4 + 4 + 384 * 4 + 4
+            num_exts = len(ext_bytes) // ext_entry_size
+            for i in range(num_exts):
+                e = ext_bytes[i * ext_entry_size : (i + 1) * ext_entry_size]
+                _, count, next_idx = struct.unpack("<QII", e[:16])
+                ext_counts.append(count)
+                ext_nexts.append(next_idx)
 
     seg_info = {}
     with open(seg_dir_path, "rb") as f:
@@ -41,8 +55,13 @@ def load_segment_catalog():
         for seg_id in range(num_segs):
             entry = f.read(8 + 4 + 4 + 384 * 4 + 4)
             offset, count, chain = struct.unpack("<QII", entry[:16])
+            total = count
+            c = chain
+            while c > 0 and c <= len(ext_counts):
+                total += ext_counts[c - 1]
+                c = ext_nexts[c - 1]
             seg_info[seg_id] = {
-                "chunk_count": count,
+                "chunk_count": total,
                 "has_chain": (chain > 0),
                 "chain_head": chain
             }
@@ -153,7 +172,7 @@ def run_stress_test(prompts, checkpoints=[50, 100, 175, 250]):
             line = proc.stdout.readline()
             if not line:
                 break
-            if "Probing" in line and "segment(s)" in line and "[" in line:
+            if "Probing" in line and "segment" in line and "[" in line:
                 m = re.search(r"\[([\d,\s]+)\]", line)
                 if m:
                     probed_segments = [int(x.strip()) for x in m.group(1).split(",") if x.strip()]

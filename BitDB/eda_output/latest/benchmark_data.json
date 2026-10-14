@@ -1,65 +1,65 @@
 [
   {
     "prompts": 25,
-    "cumulative_time_s": 0.74,
-    "avg_latency_ms": 29.58,
-    "qps": 33.8,
+    "cumulative_time_s": 0.377,
+    "avg_latency_ms": 15.09,
+    "qps": 66.3,
     "ram_mb": 792.1,
-    "cumulative_io_mb": 8.13,
+    "cumulative_io_mb": 97.16,
     "extents": 100
   },
   {
     "prompts": 50,
-    "cumulative_time_s": 1.796,
-    "avg_latency_ms": 35.93,
-    "qps": 27.8,
+    "cumulative_time_s": 0.754,
+    "avg_latency_ms": 15.09,
+    "qps": 66.3,
     "ram_mb": 803.8,
-    "cumulative_io_mb": 14.42,
+    "cumulative_io_mb": 191.09,
     "extents": 200
   },
   {
     "prompts": 75,
-    "cumulative_time_s": 2.556,
-    "avg_latency_ms": 34.08,
-    "qps": 29.3,
+    "cumulative_time_s": 1.119,
+    "avg_latency_ms": 14.92,
+    "qps": 67.0,
     "ram_mb": 815.5,
-    "cumulative_io_mb": 23.11,
+    "cumulative_io_mb": 283.86,
     "extents": 300
   },
   {
     "prompts": 100,
-    "cumulative_time_s": 3.365,
-    "avg_latency_ms": 33.65,
-    "qps": 29.7,
+    "cumulative_time_s": 1.494,
+    "avg_latency_ms": 14.94,
+    "qps": 66.9,
     "ram_mb": 827.1,
-    "cumulative_io_mb": 32.46,
+    "cumulative_io_mb": 379.45,
     "extents": 400
   },
   {
     "prompts": 150,
-    "cumulative_time_s": 5.02,
-    "avg_latency_ms": 33.47,
-    "qps": 29.9,
+    "cumulative_time_s": 2.226,
+    "avg_latency_ms": 14.84,
+    "qps": 67.4,
     "ram_mb": 850.4,
-    "cumulative_io_mb": 48.47,
+    "cumulative_io_mb": 571.87,
     "extents": 600
   },
   {
     "prompts": 200,
-    "cumulative_time_s": 6.724,
-    "avg_latency_ms": 33.62,
-    "qps": 29.7,
+    "cumulative_time_s": 2.913,
+    "avg_latency_ms": 14.57,
+    "qps": 68.7,
     "ram_mb": 873.7,
-    "cumulative_io_mb": 67.93,
+    "cumulative_io_mb": 766.07,
     "extents": 800
   },
   {
     "prompts": 250,
-    "cumulative_time_s": 8.086,
-    "avg_latency_ms": 32.34,
-    "qps": 30.9,
+    "cumulative_time_s": 3.535,
+    "avg_latency_ms": 14.14,
+    "qps": 70.7,
     "ram_mb": 897.0,
-    "cumulative_io_mb": 88.28,
+    "cumulative_io_mb": 962.86,
     "extents": 1000
   }
 ]

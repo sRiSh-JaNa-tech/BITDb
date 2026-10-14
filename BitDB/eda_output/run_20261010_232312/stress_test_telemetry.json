@@ -1,0 +1,186 @@
+{
+  "total_queries": 250,
+  "checkpoints": [
+    50,
+    100,
+    175,
+    250
+  ],
+  "left_half_probes_pct": 69.5,
+  "right_half_probes_pct": 30.5,
+  "top5_segments": [
+    44,
+    126,
+    36,
+    32,
+    161
+  ],
+  "top5_shares_at_checkpoints": {
+    "50": 59.5,
+    "100": 56.25,
+    "175": 55.57,
+    "250": 45.3
+  },
+  "sample_query_logs": [
+    {
+      "query_idx": 1,
+      "query": "DiskANN fast accurate billion point nearest neighbor search on a single node",
+      "probed_segments": [
+        126,
+        127,
+        44,
+        38
+      ],
+      "primary_segment": 126,
+      "records_scored": 7993,
+      "total_candidates": 8595,
+      "ssd_scan_ms": 4.28,
+      "bulk_io_kb": 3965.48,
+      "total_latency_ms": 17.57
+    },
+    {
+      "query_idx": 2,
+      "query": "SSD resident graph indexing and beam search latency tradeoffs",
+      "probed_segments": [
+        102,
+        126,
+        44,
+        36
+      ],
+      "primary_segment": 102,
+      "records_scored": 8417,
+      "total_candidates": 8985,
+      "ssd_scan_ms": 4.61,
+      "bulk_io_kb": 4326.26,
+      "total_latency_ms": 11.27
+    },
+    {
+      "query_idx": 3,
+      "query": "Vamana graph construction algorithms and alpha pruning parameters",
+      "probed_segments": [
+        79,
+        127,
+        126,
+        103
+      ],
+      "primary_segment": 79,
+      "records_scored": 7916,
+      "total_candidates": 8609,
+      "ssd_scan_ms": 6.59,
+      "bulk_io_kb": 4075.05,
+      "total_latency_ms": 18.52
+    },
+    {
+      "query_idx": 4,
+      "query": "reducing random SSD read requests to under ten round trips in vector search",
+      "probed_segments": [
+        44,
+        36,
+        38,
+        126
+      ],
+      "primary_segment": 44,
+      "records_scored": 7740,
+      "total_candidates": 8645,
+      "ssd_scan_ms": 6.68,
+      "bulk_io_kb": 4082.56,
+      "total_latency_ms": 23.44
+    },
+    {
+      "query_idx": 5,
+      "query": "FreshDiskANN streaming similarity search with dynamic insertions and deletions",
+      "probed_segments": [
+        22,
+        126,
+        127,
+        38
+      ],
+      "primary_segment": 22,
+      "records_scored": 8732,
+      "total_candidates": 9333,
+      "ssd_scan_ms": 4.47,
+      "bulk_io_kb": 4340.16,
+      "total_latency_ms": 17.18
+    },
+    {
+      "query_idx": 6,
+      "query": "Navigating Spreading-out Graph NSG for high dimensional approximate nearest neighbors",
+      "probed_segments": [
+        103,
+        126,
+        127,
+        111
+      ],
+      "primary_segment": 103,
+      "records_scored": 7611,
+      "total_candidates": 9078,
+      "ssd_scan_ms": 4.83,
+      "bulk_io_kb": 4215.89,
+      "total_latency_ms": 11.4
+    },
+    {
+      "query_idx": 7,
+      "query": "monotonic search networks and greedy routing on proximity graphs",
+      "probed_segments": [
+        87,
+        126,
+        127,
+        71
+      ],
+      "primary_segment": 87,
+      "records_scored": 7566,
+      "total_candidates": 8592,
+      "ssd_scan_ms": 4.34,
+      "bulk_io_kb": 4074.25,
+      "total_latency_ms": 13.94
+    },
+    {
+      "query_idx": 8,
+      "query": "out of core graph traversal algorithms using direct I/O on NVMe SSDs",
+      "probed_segments": [
+        46,
+        44,
+        36,
+        126
+      ],
+      "primary_segment": 46,
+      "records_scored": 7706,
+      "total_candidates": 8701,
+      "ssd_scan_ms": 4.33,
+      "bulk_io_kb": 4198.21,
+      "total_latency_ms": 17.4
+    },
+    {
+      "query_idx": 9,
+      "query": "page aligned graph layout for 4KB sector random access on flash drives",
+      "probed_segments": [
+        36,
+        44,
+        37,
+        38
+      ],
+      "primary_segment": 36,
+      "records_scored": 6684,
+      "total_candidates": 7913,
+      "ssd_scan_ms": 3.9,
+      "bulk_io_kb": 3704.05,
+      "total_latency_ms": 13.34
+    },
+    {
+      "query_idx": 10,
+      "query": "reducing position seeking overhead in on-SSD graph based vector search",
+      "probed_segments": [
+        36,
+        44,
+        126,
+        38
+      ],
+      "primary_segment": 36,
+      "records_scored": 7740,
+      "total_candidates": 8645,
+      "ssd_scan_ms": 4.37,
+      "bulk_io_kb": 4082.56,
+      "total_latency_ms": 13.02
+    }
+  ]
+}

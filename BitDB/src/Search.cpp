@@ -386,9 +386,10 @@ public:
 
         struct SegCandidate {
             uint32_t seg_id;
-            float    max_bound;      // Maximum Cauchy-Schwarz upper bound across extents in segment
+            float    max_bound;      // Maximum Cauchy-Schwarz upper bound across extents in segment (for WAND pruning)
             int      mih_matches;    // Number of 8-bit substrings matching in 32-bit MIH table
             float    margin_penalty; // Hyperplane margin penalty across lowest 8 bits
+            float    centroid_sim;   // Normalized cosine similarity to segment centroid
             bool     is_primary;
         };
 
@@ -399,23 +400,37 @@ public:
             if (segDir[s].chunk_count == 0 && segDir[s].ext_chain_head == 0) continue;
 
             float max_bound = -1e9f;
+            float best_centroid_sim = -1e9f;
             if (segDir[s].chunk_count > 0) {
                 float q_dot_c = 0.0f;
+                float c_len_sq = 0.0f;
                 for (uint32_t d = 0; d < DIMS; ++d) {
                     q_dot_c += static_cast<float>(queryVec[d]) * segDir[s].centroid[d];
+                    c_len_sq += segDir[s].centroid[d] * segDir[s].centroid[d];
                 }
                 max_bound = q_dot_c + query_len * segDir[s].max_radius;
+                float c_len = sqrt(c_len_sq);
+                if (c_len > 1e-6f && query_len > 1e-6f) {
+                    best_centroid_sim = q_dot_c / (query_len * c_len);
+                }
             }
 
             uint32_t extIdx = segDir[s].ext_chain_head;
             while (extIdx > 0 && extIdx <= extents.size()) {
                 const auto& enode = extents[extIdx - 1];
                 float q_dot_c = 0.0f;
+                float c_len_sq = 0.0f;
                 for (uint32_t d = 0; d < DIMS; ++d) {
                     q_dot_c += static_cast<float>(queryVec[d]) * enode.centroid[d];
+                    c_len_sq += enode.centroid[d] * enode.centroid[d];
                 }
                 float b = q_dot_c + query_len * enode.max_radius;
                 if (b > max_bound) max_bound = b;
+                float c_len = sqrt(c_len_sq);
+                if (c_len > 1e-6f && query_len > 1e-6f) {
+                    float sim = q_dot_c / (query_len * c_len);
+                    if (sim > best_centroid_sim) best_centroid_sim = sim;
+                }
                 extIdx = enode.next_extent_idx;
             }
 
@@ -437,17 +452,18 @@ public:
                 }
             }
 
-            candidates.push_back({s, max_bound, mih_hits, penalty, (s == baseSeg)});
+            candidates.push_back({s, max_bound, mih_hits, penalty, best_centroid_sim, (s == baseSeg)});
         }
 
-        // Sort candidates by true score potential:
-        // Cauchy-Schwarz maximum score bound as primary metric, boosted by MIH substring matches
-        // and lower margin penalty. Primary exact Voronoi segment is prioritized.
+        // Sort candidates by Multi-Probe LSH priority:
+        // 1. Primary exact Voronoi segment is prioritized first.
+        // 2. Secondary probe candidates are ranked by boundary proximity (lowest hyperplane margin penalty),
+        //    with directional alignment (cosine similarity to centroid) and MIH substring matches as secondary signals.
         std::sort(candidates.begin(), candidates.end(), [](const SegCandidate& a, const SegCandidate& b) {
             if (a.is_primary != b.is_primary) return a.is_primary;
-            float scoreA = a.max_bound + (a.mih_matches > 0 ? 500.0f * a.mih_matches : 0.0f) - 20.0f * a.margin_penalty;
-            float scoreB = b.max_bound + (b.mih_matches > 0 ? 500.0f * b.mih_matches : 0.0f) - 20.0f * b.margin_penalty;
-            return scoreA > scoreB;
+            float rankA = -a.margin_penalty + 0.5f * a.centroid_sim + 0.25f * static_cast<float>(a.mih_matches);
+            float rankB = -b.margin_penalty + 0.5f * b.centroid_sim + 0.25f * static_cast<float>(b.mih_matches);
+            return rankA > rankB;
         });
 
         vector<uint32_t> segsToSearch;

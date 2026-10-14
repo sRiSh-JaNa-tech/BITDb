@@ -1,0 +1,24 @@
+{
+  "run_name": "run_20261010_223741",
+  "created_at": "2026-10-10 22:42:02",
+  "total_vectors": 72448,
+  "files_count": 16,
+  "files_generated": [
+    "10_uncalibrated_hyperplane_variance.png",
+    "11_query_segment_access_distribution.png",
+    "12_storage_vs_query_access_heatmap.png",
+    "1_segment_distribution.png",
+    "2_chunk_size_distribution.png",
+    "3_workload_scaling.png",
+    "4_latency_breakdown.png",
+    "5_pruning_efficiency.png",
+    "6_storage_compression.png",
+    "7_storage_footprint.png",
+    "8_lsh_bit_distribution.png",
+    "9_extent_radii_distribution.png",
+    "benchmark_data.json",
+    "build_telemetry.json",
+    "pruning_data.json",
+    "stress_test_telemetry.json"
+  ]
+}
