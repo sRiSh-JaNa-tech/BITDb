@@ -103,7 +103,7 @@ PROTOTYPE_DEFS = {
 }
 
 def load_env_file() -> Dict[str, str]:
-    """Reads simple key=value pairs from .env if present."""
+    """Reads simple key=value pairs from .env if present and exports to os.environ."""
     env_vars = {}
     if ENV_FILE.exists():
         try:
@@ -112,10 +112,16 @@ def load_env_file() -> Dict[str, str]:
                     line = line.strip()
                     if line and not line.startswith("#") and "=" in line:
                         k, v = line.split("=", 1)
-                        env_vars[k.strip()] = v.strip()
+                        k, v = k.strip(), v.strip()
+                        env_vars[k] = v
+                        if k not in os.environ:
+                            os.environ[k] = v
         except Exception:
             pass
     return env_vars
+
+# Auto-load on import
+load_env_file()
 
 def save_env_var(key: str, value: str) -> None:
     """Saves or updates a key in .env file."""

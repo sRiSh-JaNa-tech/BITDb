@@ -78,9 +78,16 @@ def generate_heatmaps(stored_chunks, checkpoint_snapshots, output_dir=OUTPUT_DIR
 
     from matplotlib.colors import PowerNorm
 
-    # Define balanced bins for Segment Storage Size (X-Axis) based on actual corpus distribution (1,200 to 3,500 chunks)
-    size_bins = [0, 1600, 1900, 2200, 2500, 5000]
-    size_bin_labels = ["<1.6k\n(Low)", "1.6k–1.9k\n(Med-Low)", "1.9k–2.2k\n(Medium)", "2.2k–2.5k\n(Med-High)", "2.5k+\n(Peak)"]
+    # Dynamically compute balanced quintile bins based on actual corpus distribution (stored_chunks)
+    p20, p40, p60, p80 = [int(np.percentile(stored_chunks, p)) for p in (20, 40, 60, 80)]
+    size_bins = [0, p20, p40, p60, p80, int(np.max(stored_chunks)) + 10]
+    size_bin_labels = [
+        f"<{p20}\n(Low)",
+        f"{p20}–{p40}\n(Med-Low)",
+        f"{p40}–{p60}\n(Medium)",
+        f"{p60}–{p80}\n(Med-High)",
+        f">{p80}\n(Peak)"
+    ]
     num_x_bins = len(size_bin_labels)
 
     # 4-panel figure (2x2 grid)

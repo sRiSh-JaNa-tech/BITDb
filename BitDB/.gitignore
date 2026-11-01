@@ -21,6 +21,7 @@ DataStorage/*.tmp
 
 # PDF Storage (user data, not committed)
 ingestor/
+.quarantine/
 
 # Large ML Model Weights
 *.safetensors

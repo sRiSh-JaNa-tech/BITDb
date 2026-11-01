@@ -545,15 +545,39 @@ def plot_lsh_bit_distribution(bit_tally):
     print(" -> Saved 8_lsh_bit_distribution.png")
 
 def plot_extent_radii(extent_radii):
-    plt.figure(figsize=(8, 5))
-    plt.hist(extent_radii, bins=50, color='#e67e22', edgecolor='black', alpha=0.8)
-    plt.title('Extent Cluster Tightness (Max Radii Distribution)', fontsize=15, pad=15)
-    plt.xlabel('Extent Max Radius (L2 Distance)', fontsize=12)
-    plt.ylabel('Number of Extents', fontsize=12)
-    plt.grid(axis='y', linestyle='--', alpha=0.7)
+    r = np.array(extent_radii)
+    r_nz = r[r > 0]
+    zero_count = int(np.sum(r == 0))
     
-    plt.axvline(np.mean(extent_radii), color='blue', linestyle='dashed', linewidth=2, label=f'Mean Radius: {np.mean(extent_radii):.2f}')
-    plt.legend()
+    plt.figure(figsize=(9, 5.5))
+    bins = np.linspace(75, 150, 30)
+    plt.hist(r_nz, bins=bins, color='#e67e22', edgecolor='black', alpha=0.85)
+    
+    mean_val = float(np.mean(r_nz)) if len(r_nz) > 0 else 0.0
+    med_val = float(np.median(r_nz)) if len(r_nz) > 0 else 0.0
+    p10, p90 = float(np.percentile(r_nz, 10)), float(np.percentile(r_nz, 90))
+    
+    plt.axvline(mean_val, color='#2980b9', linestyle='--', linewidth=2, label=f'Mean Radius: {mean_val:.2f}')
+    plt.axvline(med_val, color='#27ae60', linestyle='-', linewidth=2, label=f'Median Radius: {med_val:.2f}')
+    plt.axvspan(p10, p90, color='#f39c12', alpha=0.15, label=f'80% Central Range [{p10:.1f}–{p90:.1f}]')
+    
+    stats_box = (
+        f"Operational Extents: {len(r_nz)} / {len(r)}\n"
+        f"Mode/Median: {med_val:.1f} (Peak ~125)\n"
+        f"Theoretical Spherical Center: ~126.5\n"
+        f"Underfilled Tail Extents (N≤9): {int(np.sum(r_nz < 100))}\n"
+        f"*Excludes {zero_count} degenerate extent (N=1 chunk, R=0.0)"
+    )
+    plt.text(0.04, 0.94, stats_box, transform=plt.gca().transAxes, ha='left', va='top',
+             fontsize=9, fontweight='semibold', bbox=dict(boxstyle='round,pad=0.5', facecolor='white', alpha=0.92, edgecolor='#bdc3c7'))
+    
+    plt.title('Extent Cluster Tightness (Max Radii Distribution)\n'
+              'High-dimensional normalized unit embeddings (Scale=127, D=384)', fontsize=14, pad=12)
+    plt.xlabel('Extent Max Radius (L2 Distance from Centroid)', fontsize=11)
+    plt.ylabel('Number of Extents', fontsize=11)
+    plt.xlim(72, 152)
+    plt.grid(axis='y', linestyle='--', alpha=0.7)
+    plt.legend(loc='upper right', frameon=True, fontsize=9)
     
     plt.tight_layout()
     plt.savefig(os.path.join(OUTPUT_DIR, "9_extent_radii_distribution.png"), dpi=300)

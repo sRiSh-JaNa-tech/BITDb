@@ -17,23 +17,48 @@ class RAGSynthesizer:
     def set_gemini_key(self, key: Optional[str]) -> None:
         self.gemini_key = key
 
+    @staticmethod
+    def _clean_doc_name(fname: str) -> str:
+        name = fname.replace("\\", "/").split("/")[-1]
+        name = re.sub(r"^doc_\d+_", "", name)
+        name = re.sub(r"\.pdf$", "", name, flags=re.I)
+        return name.replace("_", " ")
+
     def format_grounded_context(self, items: List[SearchItem]) -> Tuple[str, List[Dict[str, Any]]]:
-        """Prepares numbered sources with exact attribution headers."""
+        """Prepares numbered sources with exact attribution headers and deduplication."""
         context_blocks = []
         sources = []
 
-        for idx, item in enumerate(items, 1):
+        seen_word_sets = []
+        valid_items = []
+        for item in items:
+            words = set(re.findall(r"\w+", item.passage.lower()))
+            if not words:
+                continue
+            is_dup = False
+            for prev_words in seen_word_sets:
+                overlap = len(words & prev_words) / max(len(words), 1)
+                if overlap > 0.80:
+                    is_dup = True
+                    break
+            if not is_dup:
+                seen_word_sets.append(words)
+                valid_items.append(item)
+
+        for idx, item in enumerate(valid_items, 1):
             src_tag = f"[Source {idx}]"
+            clean_name = self._clean_doc_name(item.filename)
             sources.append({
                 "tag": src_tag,
                 "rank": item.rank,
                 "score": item.score,
-                "file": item.filename,
+                "file": clean_name,
+                "raw_file": item.filename,
                 "page": item.page,
                 "passage": item.passage
             })
             block = (
-                f"{src_tag} Document: {item.filename} (Page {item.page}, Match Score: {item.score:.4f})\n"
+                f"{src_tag} Document: \"{clean_name}\" (Page {item.page}, Match Score: {item.score:.4f})\n"
                 f'Content: "{item.passage}"'
             )
             context_blocks.append(block)

@@ -46,6 +46,14 @@ def pdf_to_text_pages(filepath: str) -> list:
         print(f"[pdf_extractor] Warning: File not found: {filepath}")
         return []
 
+    # Pluggable Academic Dataset Adapter (Removable / Toggleable)
+    if os.environ.get("BITDB_DATASET_ADAPTER", "1") != "0":
+        try:
+            from dataset_adapter import AcademicDatasetAdapter
+            return AcademicDatasetAdapter.extract_pages(filepath)
+        except ImportError:
+            pass
+
     # Fast path: PyMuPDF (fitz)
     if _HAS_FITZ:
         try:

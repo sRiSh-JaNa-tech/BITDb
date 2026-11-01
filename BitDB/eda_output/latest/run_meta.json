@@ -1,7 +1,7 @@
 {
-  "run_name": "run_20261010_234037",
-  "created_at": "2026-10-10 23:41:13",
-  "total_vectors": 72448,
+  "run_name": "run_20261027_230837",
+  "created_at": "2026-10-27 23:10:02",
+  "total_vectors": 72028,
   "files_count": 16,
   "files_generated": [
     "10_uncalibrated_hyperplane_variance.png",

@@ -1,0 +1,65 @@
+[
+  {
+    "prompts": 25,
+    "cumulative_time_s": 0.722,
+    "avg_latency_ms": 28.87,
+    "qps": 34.6,
+    "ram_mb": 792.1,
+    "cumulative_io_mb": 40.69,
+    "extents": 100
+  },
+  {
+    "prompts": 50,
+    "cumulative_time_s": 1.525,
+    "avg_latency_ms": 30.49,
+    "qps": 32.8,
+    "ram_mb": 803.8,
+    "cumulative_io_mb": 82.31,
+    "extents": 200
+  },
+  {
+    "prompts": 75,
+    "cumulative_time_s": 2.218,
+    "avg_latency_ms": 29.57,
+    "qps": 33.8,
+    "ram_mb": 815.5,
+    "cumulative_io_mb": 124.85,
+    "extents": 300
+  },
+  {
+    "prompts": 100,
+    "cumulative_time_s": 3.168,
+    "avg_latency_ms": 31.68,
+    "qps": 31.6,
+    "ram_mb": 827.1,
+    "cumulative_io_mb": 161.85,
+    "extents": 400
+  },
+  {
+    "prompts": 150,
+    "cumulative_time_s": 5.038,
+    "avg_latency_ms": 33.59,
+    "qps": 29.8,
+    "ram_mb": 850.4,
+    "cumulative_io_mb": 243.35,
+    "extents": 600
+  },
+  {
+    "prompts": 200,
+    "cumulative_time_s": 6.465,
+    "avg_latency_ms": 32.33,
+    "qps": 30.9,
+    "ram_mb": 873.7,
+    "cumulative_io_mb": 331.32,
+    "extents": 800
+  },
+  {
+    "prompts": 250,
+    "cumulative_time_s": 8.217,
+    "avg_latency_ms": 32.87,
+    "qps": 30.4,
+    "ram_mb": 897.0,
+    "cumulative_io_mb": 419.27,
+    "extents": 1000
+  }
+]

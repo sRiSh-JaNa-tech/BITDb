@@ -283,7 +283,7 @@ def plot_stress_test_analysis(query_logs, checkpoint_snapshots, seg_info, output
 
     # Figure Setup
     fig, axes = plt.subplots(2, 2, figsize=(16, 11))
-    fig.suptitle(f"BitDB: Workload Stress Test & Segment Access Heatmap ({total_queries} Prompts)",
+    fig.suptitle(f"BitDB: Workload Stress Test & Segment Access Distribution ({total_queries} Prompts)",
                  fontsize=18, fontweight='bold', y=0.98)
 
     # ─────────────────────────────────────────────────────────────────
@@ -408,8 +408,9 @@ def plot_stress_test_analysis(query_logs, checkpoint_snapshots, seg_info, output
     ax3.grid(True, linestyle='--', alpha=0.5)
     ax3.legend(loc='lower right', frameon=True)
 
+    corr = np.corrcoef(stored_chunks, query_hits)[0, 1] if np.std(query_hits) > 0 and np.std(stored_chunks) > 0 else 0.0
     ax3.text(0.96, 0.15,
-             "High Correlation:\nHot segments that stored the most chunks\nare ALSO hit most often by incoming queries.",
+             f"Weak-to-Moderate (r = {corr:.2f}, Slope = {z[0]:.2f}):\nSegment access frequency is query-topic driven,\nnot strictly dictated by stored chunk volume.",
              transform=ax3.transAxes, ha='right', va='bottom', fontsize=9,
              bbox=dict(boxstyle='round,pad=0.5', facecolor='#fcf3cf', alpha=0.9, edgecolor='#f39c12'))
 
@@ -450,7 +451,7 @@ def plot_stress_test_analysis(query_logs, checkpoint_snapshots, seg_info, output
         ax4.text(x_c[i] + w/2, cat_scan_means[i] + 0.6, f"{cat_scan_means[i]:.1f}ms", ha='center', fontsize=9, fontweight='bold')
         ax4.text(x_c[i], 1.0, f"n={cat_sample_sizes[i]}", ha='center', fontsize=8, color='white', fontweight='bold', bbox=dict(boxstyle='square,pad=0.2', facecolor='black', alpha=0.6))
 
-    ax4.set_title("4. Latency Penalty vs. Hot/Overloaded Segments Probed", fontsize=13, fontweight='bold', pad=10)
+    ax4.set_title("4. Latency Stability across Probed Segment Classes (Bounded Extents)", fontsize=13, fontweight='bold', pad=10)
     ax4.set_xlabel("Number of Top-15 Hot Segments Probed in Query (0 to 4)", fontsize=11)
     ax4.set_ylabel("Average Time (Milliseconds)", fontsize=11)
     ax4.set_xticks(x_c)

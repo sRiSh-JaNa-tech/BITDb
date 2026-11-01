@@ -454,6 +454,13 @@ def chunk_text_with_offsets(text: str) -> list:
     """
     if not text or not text.strip():
         return []
+    # Pluggable Academic Dataset Adapter (Removable / Toggleable)
+    if os.environ.get("BITDB_DATASET_ADAPTER", "1") != "0":
+        try:
+            from dataset_adapter import AcademicDatasetAdapter
+            return AcademicDatasetAdapter.chunk_text_with_offsets(text)
+        except ImportError:
+            pass
     return _chunk_text_to_offsets(text)
 
 # ─────────────────────────────────────────────────────────────────────
