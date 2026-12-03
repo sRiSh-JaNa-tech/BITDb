@@ -1,0 +1,17 @@
+services:
+  bitdb:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      BITDB_DATA_DIR: /var/lib/bitdb
+      # Configure comma-separated keys as key:role[:tenant]
+      # BITDB_API_KEYS: "admin-secret:admin,writer-secret:writer,reader-secret:reader"
+      BITDB_RATE_LIMIT_RPS: "100"
+      BITDB_RATE_LIMIT_BURST: "200"
+    volumes:
+      - bitdb_data:/var/lib/bitdb
+    restart: unless-stopped
+
+volumes:
+  bitdb_data:

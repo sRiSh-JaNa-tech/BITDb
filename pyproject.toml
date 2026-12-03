@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bitdb-vector"
+version = "5.0.0"
+description = "SSD-first columnar vector database with WAL durability, MVCC concurrency, metadata filtering, and hybrid BM25 search"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24.0",
+    "httpx>=0.25.0",
+]
+
+[project.optional-dependencies]
+server = [
+    "fastapi>=0.110.0",
+    "uvicorn[standard]>=0.27.0",
+    "pydantic>=2.5.0",
+    "prometheus-client>=0.20.0",
+]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[project.scripts]
+bitdb-server = "bitdb_server.app:main"
+
+[tool.setuptools.packages.find]
+include = ["bitdb_sdk*", "bitdb_server*", "bitdb_cloud*"]
