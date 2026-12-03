@@ -51,6 +51,9 @@ $CXX -std=c++17 -O2 -Isrc src/HaltonProbes.cpp -o build/HaltonProbes
 $CXX -std=c++17 -O2 -Isrc printers/print_catalog.cpp -o build/print_catalog
 $CXX -std=c++17 -O2 -Isrc printers/print_segment_dir.cpp -o build/print_segment_dir
 $CXX -std=c++17 -O2 -mavx2 -mpopcnt -Isrc src/test_suite.cpp -o build/test_suite
+$CXX -std=c++17 -O2 -fPIC -shared -mavx2 -mpopcnt -Icore/include -Icore/src core/src/c_api.cpp -o build/libbitdb.so -lpthread
+$CXX -std=c++17 -O2 -mavx2 -mpopcnt -Icore/include core/tests/phase1_core_tests.cpp -o build/phase1_core_tests
+$CXX -std=c++17 -O2 -mavx2 -mpopcnt -Icore/include -Icore/src core/tests/phase2_engine_tests.cpp -Lbuild -lbitdb -Wl,-rpath,'$ORIGIN' -o build/phase2_engine_tests -lpthread
 
 echo "=================================================="
 echo "  BUILD SUCCESSFUL"

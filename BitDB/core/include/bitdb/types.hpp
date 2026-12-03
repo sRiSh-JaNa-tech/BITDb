@@ -49,7 +49,7 @@ using MetadataMap   = std::unordered_map<std::string, MetadataValue>;
 
 // Recursive metadata filter AST ($eq, $ne, $gt, $gte, $lt, $lte, $in, $and, $or, $not)
 enum class FilterOp : uint8_t {
-    EQ, NE, GT, GTE, LT, LTE, IN, AND, OR, NOT
+    EQ, NE, GT, GTE, LT, LTE, IN_LIST, AND, OR, NOT
 };
 
 struct FilterExpr {
@@ -78,7 +78,7 @@ struct FilterExpr {
         FilterExpr e; e.op = FilterOp::LTE; e.field = std::move(f); e.value = std::move(v); return e;
     }
     static FilterExpr in_list(std::string f, std::vector<MetadataValue> vs) {
-        FilterExpr e; e.op = FilterOp::IN; e.field = std::move(f); e.values = std::move(vs); return e;
+        FilterExpr e; e.op = FilterOp::IN_LIST; e.field = std::move(f); e.values = std::move(vs); return e;
     }
     static FilterExpr and_all(std::vector<FilterExpr> cs) {
         FilterExpr e; e.op = FilterOp::AND; e.children = std::move(cs); return e;
