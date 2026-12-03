@@ -39,4 +39,4 @@ jobs:
       - name: Run Python SDK, HTTP Server & Cloud Tests
         env:
           BITDB_LIB_PATH: ${{ github.workspace }}/BitDB/build/libbitdb.so
-        run: pytest -v tests/
+        run: python -m pytest -v tests/

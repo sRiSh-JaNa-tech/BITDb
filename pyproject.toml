@@ -29,3 +29,7 @@ bitdb-server = "bitdb_server.app:main"
 
 [tool.setuptools.packages.find]
 include = ["bitdb_sdk*", "bitdb_server*", "bitdb_cloud*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
