@@ -20,9 +20,13 @@ obj/
 __pycache__/
 *.py[cod]
 *$py.class
+*.egg-info/
 .pytest_cache/
 .coverage
 htmlcov/
+
+# Timestamped EDA Run Outputs
+BitDB/eda_output/run_*/
 .venv/
 venv/
 env/
