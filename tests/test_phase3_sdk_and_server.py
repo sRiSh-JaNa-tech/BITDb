@@ -145,3 +145,60 @@ def test_http_server_rate_limiting(tmp_path: Path):
         assert tc.get("/v1/collections").status_code == 200
         # 3rd immediate request exceeds burst=2 -> 429 Too Many Requests
         assert tc.get("/v1/collections").status_code == 429
+
+
+def test_auto_embedding_hardware_priority(monkeypatch):
+    """Verifies strict backend priority: CUDA > OpenVINO iGPU > CPU."""
+    import bitdb_sdk.embeddings as emb_mod
+    from bitdb_sdk import AutoEmbeddingFunction
+
+    class _DummyST:
+        def __init__(self, model_name, device="cpu", local_files_only=False):
+            self.dimension = 384
+            self.backend = device
+            self.device_name = device
+
+        def __call__(self, texts):
+            return [[0.1] * 384 for _ in texts]
+
+    class _DummyOV:
+        def __init__(self, model_path=None, device="GPU", dimension=384):
+            self.dimension = dimension
+            self.backend = f"openvino_{device.lower()}"
+            self.device_name = device
+
+        def __call__(self, texts):
+            return [[0.2] * 384 for _ in texts]
+
+    monkeypatch.setattr(emb_mod, "SentenceTransformerEmbeddingFunction", _DummyST)
+    monkeypatch.setattr(emb_mod, "OpenVINOEmbeddingFunction", _DummyOV)
+    monkeypatch.delenv("BITDB_DEVICE", raising=False)
+
+    fake_igpu = {"id": "GPU.0", "name": "Intel Iris Xe Graphics", "is_discrete": False, "is_integrated": True}
+
+    # 1. Both CUDA and iGPU present -> CUDA wins over iGPU
+    monkeypatch.setattr(emb_mod, "_detect_cuda_available", lambda: True)
+    monkeypatch.setattr(emb_mod, "_detect_openvino_gpu", lambda: fake_igpu)
+    fn_cuda = AutoEmbeddingFunction()
+    assert fn_cuda.backend == "cuda"
+    assert len(fn_cuda(["hello"])[0]) == 384
+
+    # 2. No CUDA, iGPU present -> OpenVINO iGPU selected
+    monkeypatch.setattr(emb_mod, "_detect_cuda_available", lambda: False)
+    monkeypatch.setattr(emb_mod, "_detect_openvino_gpu", lambda: fake_igpu)
+    fn_igpu = AutoEmbeddingFunction()
+    assert fn_igpu.backend == "openvino_igpu"
+    assert "Intel Iris Xe" in fn_igpu.device_name
+
+    # 3. Neither CUDA nor iGPU present -> CPU fallback
+    monkeypatch.setattr(emb_mod, "_detect_cuda_available", lambda: False)
+    monkeypatch.setattr(emb_mod, "_detect_openvino_gpu", lambda: None)
+    fn_cpu = AutoEmbeddingFunction()
+    assert fn_cpu.backend == "cpu"
+
+    # 4. Explicit override: device="igpu" when both present -> uses iGPU
+    monkeypatch.setattr(emb_mod, "_detect_cuda_available", lambda: True)
+    monkeypatch.setattr(emb_mod, "_detect_openvino_gpu", lambda: fake_igpu)
+    fn_force_igpu = AutoEmbeddingFunction(device="igpu")
+    assert fn_force_igpu.backend == "openvino_igpu"
+
