@@ -1,6 +1,47 @@
-# BitDB: SSD-First Semantic Retrieval for Cost-Effective RAG
+# BitDB: SSD-First Semantic Retrieval & Production Vector Database
 
-BitDB is an ultra-low-memory, hardware-co-designed semantic search engine and vector database designed for document-centric Retrieval-Augmented Generation (RAG). Its central objective is to eliminate the severe RAM bottleneck of traditional in-memory vector databases (such as HNSW) by shifting **>99.4%** of the vector corpus directly to NVMe SSDs, holding **less than 3 MB of RAM** while delivering sub-millisecond retrieval latency.
+BitDB is an ultra-low-memory, hardware-co-designed vector database engineered for cost-effective RAG and scalable similarity search. Its central objective is to eliminate the RAM bottleneck of in-memory graph vector databases by organizing vectors into **128 KB NVMe-aligned columnar extents**, keeping routing metadata in **sub-megabyte RAM**.
+
+---
+
+## BitDB v5.0: Production Vector Database Architecture
+
+BitDB v5.0 evolves the Prototype-4 ER2 research engine into a full-featured vector database with ChromaDB-style embedded/server ergonomics and Pinecone-style cloud primitives:
+
+- **Pure C++17 Core Shared Library (`libbitdb`)**: Zero Python dependency in the storage/query engine, exposed via a stable C ABI ([c_api.h](BitDB/core/include/bitdb/c_api.h)). Supports arbitrary dimensions (`1..65536`), multiple metrics (`cosine`, `dot`, `l2`), selectable quantization (`float32`, `int8`), and runtime-dispatched AVX2 SIMD kernels.
+- **Durable WAL, MVCC & Dynamic Partition Splitting**: CRC32C-protected Write-Ahead Log with crash recovery and torn-tail truncation, lock-free concurrent MVCC snapshot readers, bounded LRU extent caching over positioned I/O (`pread` / overlapped `ReadFile`), online hyperplane calibration, and elastic radix partition splitting (no fixed 256-bucket ceiling).
+- **Rich Querying**: Multi-collection management, vector-level CRUD (`upsert`, `get`, `delete`), Mongo-style metadata filtering (`$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$and`, `$or`, `$not`), and hybrid BM25 + dense Reciprocal Rank Fusion (RRF).
+- **Official Python SDK (`bitdb_sdk`) & HTTP/REST Server (`bitdb_server`)**: `PersistentClient` (embedded in-process), `HttpClient`, FastAPI/Uvicorn REST server with API-key/Bearer RBAC (`admin`/`writer`/`reader`), hard multi-tenant namespace isolation, token-bucket rate limiting, Prometheus `/metrics`, `/healthz`, `/readyz`, Docker, and GitHub Actions CI.
+- **Cloud-Native Primitives (`bitdb_cloud`)**: Object-storage tiered backup & Point-in-Time Recovery (PITR) with SHA-256 verification (`LocalObjectStore` / `S3ObjectStore`), plus consistent-hash `ShardedCluster` with multi-replica quorum writes, parallel scatter-gather queries, automatic replica failover, and snapshot-based replica healing.
+
+### Quick Start (v5.0 Production Engine)
+
+```python
+from bitdb_sdk import PersistentClient, HashEmbeddingFunction
+
+with PersistentClient("./my_bitdb") as client:
+    col = client.create_collection("docs", dimension=384, metric="cosine", quantization="int8")
+    col.upsert(
+        ids=["d1", "d2"],
+        embeddings=[[0.1] * 384, [0.2] * 384],
+        metadatas=[{"tenant": "acme", "year": 2025}, {"tenant": "acme", "year": 2024}],
+        documents=["NVMe columnar vector extent layout", "WAL crash recovery and MVCC"],
+    )
+    col.compact(recalibrate_hyperplanes=True)
+    res = col.query(query_embedding=[0.1] * 384, top_k=5, where={"year": {"$gte": 2025}})
+```
+
+**Run the Production HTTP Server:**
+```bash
+pip install -e ".[server]"
+bitdb-server
+# OpenAPI docs: http://localhost:8000/docs | Prometheus: http://localhost:8000/metrics
+```
+
+**Run Reproducible Benchmarks:**
+```bash
+python benchmarks/production_benchmark.py --num-vectors 10000 --dim 384 --queries 100 --quantization int8
+```
 
 ---
 
