@@ -294,7 +294,7 @@ inline uint32_t hamming_distance_code(const uint8_t* a, const uint8_t* b) {
 // Inner product between unquantized query vector (int8_t[384])
 // and binary-quantized candidate code (48 bytes, 384 bits).
 // Each bit represents sign: bit=1 -> +1, bit=0 -> -1.
-inline int32_t adc_score(const int8_t* queryVec, const uint8_t* binaryCode) {
+inline int32_t adc_score_scalar(const int8_t* queryVec, const uint8_t* binaryCode) {
     int32_t score = 0;
     for (uint32_t byte_idx = 0; byte_idx < BINARY_CODE_BYTES; ++byte_idx) {
         uint8_t byte = binaryCode[byte_idx];
@@ -305,6 +305,108 @@ inline int32_t adc_score(const int8_t* queryVec, const uint8_t* binaryCode) {
         }
     }
     return score;
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((target("avx2,ssse3")))
+#endif
+inline int32_t adc_score_avx2(const int8_t* queryVec, const uint8_t* binaryCode) {
+#if (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86))
+    const __m256i bit_masks = _mm256_setr_epi16(
+        1, 2, 4, 8, 16, 32, 64, 128,
+        256, 512, 1024, 2048, 4096, 8192, 16384, static_cast<int16_t>(0x8000u)
+    );
+    const __m256i two = _mm256_set1_epi16(2);
+    const __m256i neg_one = _mm256_set1_epi16(-1);
+    __m256i acc = _mm256_setzero_si256();
+
+    for (uint32_t k = 0; k < BINARY_CODE_BYTES / 2; ++k) {
+        uint16_t bits16 = static_cast<uint16_t>(binaryCode[2 * k]) |
+                          (static_cast<uint16_t>(binaryCode[2 * k + 1]) << 8);
+        __m256i vbits = _mm256_set1_epi16(static_cast<int16_t>(bits16));
+        __m256i is_set = _mm256_cmpeq_epi16(_mm256_and_si256(vbits, bit_masks), bit_masks);
+        __m256i sign16 = _mm256_add_epi16(_mm256_and_si256(is_set, two), neg_one);
+
+        __m128i q8 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(queryVec + k * 16));
+        __m256i q16 = _mm256_cvtepi8_epi16(q8);
+        acc = _mm256_add_epi32(acc, _mm256_madd_epi16(q16, sign16));
+    }
+
+    __m128i lo = _mm256_castsi256_si128(acc);
+    __m128i hi = _mm256_extracti128_si256(acc, 1);
+    __m128i sum128 = _mm_add_epi32(lo, hi);
+    sum128 = _mm_hadd_epi32(sum128, sum128);
+    sum128 = _mm_hadd_epi32(sum128, sum128);
+    return _mm_cvtsi128_si32(sum128);
+#else
+    return adc_score_scalar(queryVec, binaryCode);
+#endif
+}
+
+inline int32_t adc_score(const int8_t* queryVec, const uint8_t* binaryCode) {
+#if defined(__AVX2__)
+    return adc_score_avx2(queryVec, binaryCode);
+#else
+    static const bool has_avx2 = cpu_supports_avx2();
+    if (has_avx2) {
+#if (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86))
+        return adc_score_avx2(queryVec, binaryCode);
+#endif
+    }
+    return adc_score_scalar(queryVec, binaryCode);
+#endif
+}
+
+// ── Exact int8 Dot Product (AVX2 + Scalar Fallback) ──
+inline int32_t dot_int8_scalar(const int8_t* a, const int8_t* b, uint32_t dims) {
+    int32_t score = 0;
+    for (uint32_t i = 0; i < dims; ++i) {
+        score += static_cast<int32_t>(a[i]) * static_cast<int32_t>(b[i]);
+    }
+    return score;
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((target("avx2,ssse3")))
+#endif
+inline int32_t dot_int8_avx2(const int8_t* a, const int8_t* b, uint32_t dims) {
+#if (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86))
+    __m256i acc = _mm256_setzero_si256();
+    uint32_t i = 0;
+    for (; i + 16 <= dims; i += 16) {
+        __m128i va8 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(a + i));
+        __m128i vb8 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(b + i));
+        __m256i va16 = _mm256_cvtepi8_epi16(va8);
+        __m256i vb16 = _mm256_cvtepi8_epi16(vb8);
+        acc = _mm256_add_epi32(acc, _mm256_madd_epi16(va16, vb16));
+    }
+    __m128i lo = _mm256_castsi256_si128(acc);
+    __m128i hi = _mm256_extracti128_si256(acc, 1);
+    __m128i sum128 = _mm_add_epi32(lo, hi);
+    sum128 = _mm_hadd_epi32(sum128, sum128);
+    sum128 = _mm_hadd_epi32(sum128, sum128);
+    int32_t score = _mm_cvtsi128_si32(sum128);
+    for (; i < dims; ++i) {
+        score += static_cast<int32_t>(a[i]) * static_cast<int32_t>(b[i]);
+    }
+    return score;
+#else
+    return dot_int8_scalar(a, b, dims);
+#endif
+}
+
+inline int32_t dot_int8(const int8_t* a, const int8_t* b, uint32_t dims) {
+#if defined(__AVX2__)
+    return dot_int8_avx2(a, b, dims);
+#else
+    static const bool has_avx2 = cpu_supports_avx2();
+    if (has_avx2) {
+#if (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86))
+        return dot_int8_avx2(a, b, dims);
+#endif
+    }
+    return dot_int8_scalar(a, b, dims);
+#endif
 }
 
 } // namespace BitDB

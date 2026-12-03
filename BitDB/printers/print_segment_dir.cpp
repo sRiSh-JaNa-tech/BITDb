@@ -6,36 +6,9 @@
 #include <algorithm>
 #include <iomanip>
 #include "../src/PathConfig.h"
+#include "../src/StorageFormat.h"
 
 using namespace std;
-
-static constexpr uint32_t EXPECTED_VERSION = 4;
-static constexpr uint32_t DIMS             = 384;
-
-#pragma pack(push, 1)
-struct SegDirHeader {
-    uint32_t magic;
-    uint32_t version;
-    uint32_t num_segments;
-    uint32_t reserved;
-};
-
-struct SegEntry {
-    uint64_t chunk_store_offset;
-    uint32_t chunk_count;
-    uint32_t ext_chain_head;
-    float    centroid[DIMS];
-    float    max_radius;
-};
-
-struct ExtentNode {
-    uint64_t chunk_store_offset;
-    uint32_t chunk_count;
-    uint32_t next_extent_idx;
-    float    centroid[DIMS];
-    float    max_radius;
-};
-#pragma pack(pop)
 
 int main() {
     const string path = PathConfig::getSegmentDirFile().string();
@@ -47,19 +20,19 @@ int main() {
         return 1;
     }
 
-    SegDirHeader hdr;
+    BitDB::SegDirHeader hdr{};
     f.read(reinterpret_cast<char*>(&hdr), sizeof(hdr));
-    if (!f || hdr.magic != 0x42444234u || hdr.version != EXPECTED_VERSION || hdr.num_segments == 0) {
+    if (!f || hdr.magic != BitDB::FORMAT_MAGIC || hdr.version != BitDB::FORMAT_VERSION || hdr.num_segments == 0) {
         cerr << "Incompatible or corrupt segment index. Rebuild with Prototype-4 Build.exe --rebuild.\n";
         return 1;
     }
     printf("segment_dir.bin — magic=0x%08X version=%u segments=%u\n\n",
            hdr.magic, hdr.version, hdr.num_segments);
 
-    vector<ExtentNode> extents;
+    vector<BitDB::ExtentNode> extents;
     ifstream extIn(extPath, ios::binary);
     if (extIn) {
-        ExtentNode node;
+        BitDB::ExtentNode node{};
         while (extIn.read(reinterpret_cast<char*>(&node), sizeof(node))) {
             extents.push_back(node);
         }
@@ -75,7 +48,7 @@ int main() {
     uint32_t maxCount    = 0;
 
     for (uint32_t i = 0; i < hdr.num_segments; ++i) {
-        SegEntry se;
+        BitDB::SegEntry se{};
         f.read(reinterpret_cast<char*>(&se), sizeof(se));
 
         uint32_t total = se.chunk_count;
@@ -97,7 +70,6 @@ int main() {
     }
     if (usedSegs == 0) minCount = 0;
 
-    // Statistical Analysis
     double mean = totalChunks / static_cast<double>(hdr.num_segments);
     double varSum = 0.0;
     for (uint32_t i = 0; i < hdr.num_segments; ++i) {
@@ -107,7 +79,6 @@ int main() {
     double stddev = sqrt(varSum / hdr.num_segments);
     double maxMeanRatio = mean > 0 ? (maxCount / mean) : 0.0;
 
-    // Gini coefficient
     vector<uint32_t> sortedCounts = totalPerSeg;
     sort(sortedCounts.begin(), sortedCounts.end());
     double diffSum = 0.0;
@@ -118,7 +89,6 @@ int main() {
     }
     double gini = (totalChunks > 0) ? (diffSum / (2.0 * hdr.num_segments * totalChunks)) : 0.0;
 
-    // Percentiles
     uint32_t p50 = sortedCounts[hdr.num_segments / 2];
     uint32_t p95 = sortedCounts[static_cast<size_t>(hdr.num_segments * 0.95)];
     uint32_t p99 = sortedCounts[static_cast<size_t>(hdr.num_segments * 0.99)];
