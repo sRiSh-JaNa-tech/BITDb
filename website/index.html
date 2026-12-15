@@ -73,102 +73,154 @@
     </dl>
   </section>
 
-  <!-- ── INTERACTIVE CHATBOX PLAYGROUND (Try BitDB on the 670-Paper Dataset / AWS) ── -->
+  <!-- ── INTERACTIVE LIVE PLAYGROUND (Try BitDB on the 670-Paper Dataset / AWS) ── -->
   <section id="playground" class="band playground-section">
     <div class="wrap">
       <div class="section-header-row">
         <div>
           <h2>Try BitDB live</h2>
           <p class="section-lede">
-            Chat directly with the 670-paper research corpus (174,154 vectors) served by
-            <code>bitdb-server</code> on AWS EC2. Every reply returns the top-5 matches alongside
-            live SSD read volume (MB), latency breakdown, and full CLI telemetry.
+            Run semantic queries directly against the 670-paper research corpus served by
+            <code>bitdb-server</code> on AWS EC2. Inspect Top-5 matches alongside live SSD read volume (MB), latency breakdown, and full CLI telemetry.
           </p>
+        </div>
+        <div class="pg-status-wrap">
+          <span class="pg-status-pill" id="pg-mode-pill">
+            <span class="pg-status-dot" id="pg-mode-dot" aria-hidden="true"></span>
+            <span id="pg-mode-label">Connecting AWS...</span>
+          </span>
+          <button type="button" class="btn btn-line btn-sm" id="btn-toggle-aws-cfg" aria-expanded="false" aria-controls="pg-aws-drawer">
+            AWS Endpoint
+          </button>
         </div>
       </div>
 
-      <div class="chat-shell" id="chat-shell">
-        <!-- Chatbox Header -->
-        <div class="chat-header">
-          <div class="chat-header-id">
-            <span class="chat-avatar" aria-hidden="true">B</span>
-            <div>
-              <strong>BitDB Query Chat</strong>
-              <span>AWS <code>c7i-flex.large</code> &middot; 670 PDFs &middot; 384-dim int8</span>
+      <!-- Collapsible AWS Endpoint Config Drawer -->
+      <div class="pg-aws-drawer" id="pg-aws-drawer" hidden>
+        <div class="pg-aws-grid">
+          <label>
+            <span>AWS Server Base URL (HTTPS)</span>
+            <input type="url" id="pg-api-url" placeholder="https://98-80-135-185.sslip.io" autocomplete="off">
+          </label>
+          <label>
+            <span>Collection Name</span>
+            <input type="text" id="pg-collection" value="research_papers" placeholder="research_papers">
+          </label>
+          <label>
+            <span>API Key (optional Bearer token)</span>
+            <input type="password" id="pg-api-key" placeholder="Leave blank if open">
+          </label>
+        </div>
+        <div class="pg-aws-actions">
+          <button type="button" class="btn btn-solid btn-sm" id="btn-test-aws">Test &amp; Connect (<code>/readyz</code>)</button>
+          <button type="button" class="btn btn-line btn-sm" id="btn-use-demo">Use Demo Cache</button>
+          <span class="pg-aws-msg" id="pg-aws-msg">Connecting to live AWS EC2 bitdb-server...</span>
+        </div>
+      </div>
+
+      <!-- Search Console Bar -->
+      <form class="pg-search-bar" id="pg-search-form">
+        <div class="pg-input-wrap">
+          <input type="text" id="pg-query-input" placeholder="Ask a question across 670 systems &amp; vector DB papers..." value="approximate nearest neighbor search on SSD" aria-label="Search query">
+        </div>
+        <div class="pg-controls">
+          <label class="pg-select">
+            <span>Top-K</span>
+            <select id="pg-topk">
+              <option value="5" selected>5</option>
+              <option value="3">3</option>
+              <option value="10">10</option>
+            </select>
+          </label>
+          <label class="pg-select">
+            <span>Probes</span>
+            <select id="pg-probes">
+              <option value="1">1</option>
+              <option value="4" selected>4</option>
+              <option value="8">8</option>
+              <option value="16">16</option>
+              <option value="0">Auto</option>
+            </select>
+          </label>
+          <label class="pg-toggle">
+            <input type="checkbox" id="pg-hybrid">
+            <span>Hybrid BM25</span>
+          </label>
+          <button type="submit" class="btn btn-solid" id="pg-submit-btn">Run Query</button>
+        </div>
+      </form>
+
+      <!-- Sample Query Chips -->
+      <div class="pg-presets" aria-label="Sample queries">
+        <span class="pg-presets-label">Try:</span>
+        <button type="button" class="pg-chip active" data-preset="approximate nearest neighbor search on SSD">ANNS on SSD</button>
+        <button type="button" class="pg-chip" data-preset="DiskANN fast accurate billion point nearest neighbor search on a single node">DiskANN single-node</button>
+        <button type="button" class="pg-chip" data-preset="cache friendly SIMD product quantization for vector databases">SIMD Product Quantization</button>
+        <button type="button" class="pg-chip" data-preset="page aligned graph layout for 4KB sector random access on flash drives">4KB Flash Page Alignment</button>
+      </div>
+
+      <!-- Two-Column Output: Top 5 Matches + CLI Telemetry Profile -->
+      <div class="pg-output-grid">
+        <!-- Left: Top 5 Ranked Results -->
+        <div class="pg-results-col">
+          <div class="pg-col-head">
+            <h3 id="pg-results-title">Top 5 Matches</h3>
+            <span class="pg-col-sub" id="pg-results-sub">Exact int8 dot-product ranking</span>
+          </div>
+          <div class="pg-hits-list" id="pg-hits-list"></div>
+        </div>
+
+        <!-- Right: CLI I/O & Latency Profile -->
+        <aside class="pg-telemetry-col">
+          <div class="pg-col-head">
+            <h3>CLI Telemetry &amp; SSD I/O Profile</h3>
+            <span class="pg-col-sub" id="pg-tel-source">Live AWS bitdb-server</span>
+          </div>
+
+          <div class="pg-tel-card">
+            <div class="pg-tel-hero">
+              <div>
+                <span class="pg-tel-k">SSD Bulk Read</span>
+                <strong class="pg-tel-big" id="tel-io-mb">0.00 MB</strong>
+                <span class="pg-tel-unit" id="tel-io-kb">0.00 KB read</span>
+              </div>
+              <div>
+                <span class="pg-tel-k">Total Latency</span>
+                <strong class="pg-tel-big" id="tel-total-ms">2.29 ms</strong>
+                <span class="pg-tel-unit" id="tel-scan-unit">2.26 ms SSD scan</span>
+              </div>
             </div>
-          </div>
-          <div class="chat-header-controls">
-            <span class="pg-status-pill" id="pg-mode-pill">
-              <span class="pg-status-dot" id="pg-mode-dot" aria-hidden="true"></span>
-              <span id="pg-mode-label">Connecting AWS...</span>
-            </span>
-            <label class="pg-select">
-              <span>Top-K</span>
-              <select id="pg-topk">
-                <option value="5" selected>5</option>
-                <option value="3">3</option>
-                <option value="10">10</option>
-              </select>
-            </label>
-            <label class="pg-select">
-              <span>Probes</span>
-              <select id="pg-probes">
-                <option value="1">1</option>
-                <option value="4" selected>4</option>
-                <option value="8">8</option>
-                <option value="16">16</option>
-                <option value="0">Auto</option>
-              </select>
-            </label>
-            <label class="pg-toggle">
-              <input type="checkbox" id="pg-hybrid">
-              <span>Hybrid</span>
-            </label>
-            <button type="button" class="btn btn-line btn-sm" id="btn-clear-chat" title="Clear conversation">Clear</button>
-            <button type="button" class="btn btn-line btn-sm" id="btn-toggle-aws-cfg" aria-expanded="false" aria-controls="pg-aws-drawer">AWS</button>
-          </div>
-        </div>
 
-        <!-- Collapsible AWS Endpoint Override Drawer -->
-        <div class="pg-aws-drawer" id="pg-aws-drawer" hidden>
-          <div class="pg-aws-grid">
-            <label>
-              <span>AWS Server URL (HTTPS)</span>
-              <input type="url" id="pg-api-url" placeholder="https://xx-xx-xx-xx.sslip.io" autocomplete="off">
-            </label>
-            <label>
-              <span>Collection Name</span>
-              <input type="text" id="pg-collection" value="research_papers" placeholder="research_papers">
-            </label>
-            <label>
-              <span>API Key (optional Bearer)</span>
-              <input type="password" id="pg-api-key" placeholder="Leave blank if open">
-            </label>
+            <!-- Latency Breakdown Visual Bar -->
+            <div class="pg-lat-bar-wrap">
+              <div class="pg-lat-bar-head">
+                <span>Latency Breakdown</span>
+                <span id="tel-lat-legend">Embed 18.08 ms &middot; Scan 2.26 ms &middot; Fetch 0.11 ms</span>
+              </div>
+              <div class="pg-lat-bar" aria-label="Latency breakdown bar">
+                <span class="lb-embed" id="bar-embed" style="width:88%"></span>
+                <span class="lb-scan" id="bar-scan" style="width:11%"></span>
+                <span class="lb-fetch" id="bar-fetch" style="width:1%"></span>
+              </div>
+            </div>
+
+            <dl class="pg-tel-rows">
+              <div><dt>Query Embedding</dt><dd id="tel-embed">18.08 ms</dd></div>
+              <div><dt>SSD Extent Scan</dt><dd id="tel-scan">2.26 ms</dd></div>
+              <div><dt>Passage Fetch</dt><dd id="tel-fetch">0.11 ms</dd></div>
+              <div><dt>Segments Probed</dt><dd id="tel-segs">4 partitions</dd></div>
+              <div><dt>Extents Read / WAND Pruned</dt><dd id="tel-extents">12 read &middot; 0 pruned</dd></div>
+              <div><dt>Records Scored</dt><dd id="tel-scored">2,849 candidates</dd></div>
+              <div><dt>Corpus Pruned</dt><dd id="tel-pruned">95.75% skipped</dd></div>
+              <div><dt>LRU Cache Hits</dt><dd id="tel-cache">12 hits</dd></div>
+            </dl>
+
+            <details class="pg-cli-raw">
+              <summary>View exact CLI profile output</summary>
+              <pre><code id="tel-raw-cli"></code></pre>
+            </details>
           </div>
-          <div class="pg-aws-actions">
-            <button type="button" class="btn btn-solid btn-sm" id="btn-test-aws">Test &amp; Connect (<code>/readyz</code>)</button>
-            <button type="button" class="btn btn-line btn-sm" id="btn-use-demo">Use Demo Cache</button>
-            <span class="pg-aws-msg" id="pg-aws-msg">Configured for your live AWS EC2 instance.</span>
-          </div>
-        </div>
-
-        <!-- Scrollable Chat Message Thread -->
-        <div class="chat-thread" id="chat-messages" aria-live="polite"></div>
-
-        <!-- Quick Starter Prompt Chips -->
-        <div class="chat-starters" aria-label="Sample prompts">
-          <span class="pg-presets-label">Try asking:</span>
-          <button type="button" class="pg-chip" data-preset="approximate nearest neighbor search on SSD">ANNS on SSD</button>
-          <button type="button" class="pg-chip" data-preset="DiskANN fast accurate billion point nearest neighbor search on a single node">DiskANN single-node</button>
-          <button type="button" class="pg-chip" data-preset="cache friendly SIMD product quantization for vector databases">SIMD Product Quantization</button>
-          <button type="button" class="pg-chip" data-preset="page aligned graph layout for 4KB sector random access on flash drives">4KB Flash Page Alignment</button>
-        </div>
-
-        <!-- Sticky Bottom Chat Composer -->
-        <form class="chat-composer" id="pg-search-form">
-          <input type="text" id="pg-query-input" placeholder="Ask a question across 670 systems &amp; vector DB papers..." autocomplete="off" aria-label="Message BitDB">
-          <button type="submit" class="btn btn-solid" id="pg-submit-btn">Send &rarr;</button>
-        </form>
+        </aside>
       </div>
     </div>
   </section>
