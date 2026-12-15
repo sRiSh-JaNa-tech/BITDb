@@ -314,16 +314,17 @@ class HttpCollection:
     def upsert(
         self,
         ids: Sequence[str],
-        embeddings: Sequence[Sequence[float]],
+        embeddings: Optional[Sequence[Sequence[float]]] = None,
         metadatas: Optional[Sequence[Optional[Dict[str, Any]]]] = None,
         documents: Optional[Sequence[Optional[str]]] = None,
     ) -> Dict[str, Any]:
-        payload = {
+        payload: Dict[str, Any] = {
             "ids": list(ids),
-            "embeddings": [list(map(float, v)) for v in embeddings],
             "metadatas": list(metadatas) if metadatas is not None else None,
             "documents": list(documents) if documents is not None else None,
         }
+        if embeddings is not None:
+            payload["embeddings"] = [list(map(float, v)) for v in embeddings]
         return self._client._request("POST", f"/v1/collections/{self.name}/upsert", json=payload)
 
     def get(self, ids: Sequence[str], include_vectors: bool = False) -> List[Dict[str, Any]]:
@@ -339,24 +340,50 @@ class HttpCollection:
 
     def query(
         self,
-        query_embedding: Sequence[float],
+        query_embedding: Optional[Sequence[float]] = None,
+        query_text: Optional[str] = None,
         top_k: int = 10,
         probes: int = 0,
         where: Optional[Dict[str, Any]] = None,
         text_query: Optional[str] = None,
+        hybrid: bool = False,
         hybrid_alpha: float = 0.7,
         include_vectors: bool = False,
     ) -> Dict[str, Any]:
-        payload = {
-            "query_embedding": list(map(float, query_embedding)),
+        payload: Dict[str, Any] = {
             "top_k": top_k,
             "probes": probes,
             "where": where,
             "text_query": text_query,
+            "hybrid": hybrid,
             "hybrid_alpha": hybrid_alpha,
             "include_vectors": include_vectors,
         }
+        if query_embedding is not None:
+            payload["query_embedding"] = list(map(float, query_embedding))
+        if query_text is not None:
+            payload["query_text"] = query_text
         return self._client._request("POST", f"/v1/collections/{self.name}/query", json=payload)
+
+    def ingest_pdf(
+        self,
+        pdf_path: Union[str, Path],
+        source: Optional[str] = None,
+        batch_size: int = 64,
+        compact: bool = True,
+    ) -> Dict[str, Any]:
+        import base64
+
+        path = Path(pdf_path)
+        encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+        payload = {
+            "filename": path.name,
+            "pdf_base64": encoded,
+            "source": source or path.name,
+            "batch_size": batch_size,
+            "compact": compact,
+        }
+        return self._client._request("POST", f"/v1/collections/{self.name}/ingest_pdf", json=payload)
 
     def compact(self, recalibrate_hyperplanes: bool = False) -> Dict[str, Any]:
         return self._client._request(
@@ -406,15 +433,20 @@ class HttpClient:
         if self._owns_client:
             self._http.close()
 
+    def ready(self) -> Dict[str, Any]:
+        return self._request("GET", "/readyz")
+
     def create_collection(
         self,
         name: str,
-        dimension: int = 384,
+        dimension: Optional[int] = None,
         metric: str = "cosine",
         quantization: str = "float32",
         **kwargs: Any,
     ) -> HttpCollection:
-        payload = {"name": name, "dimension": dimension, "metric": metric, "quantization": quantization, **kwargs}
+        payload: Dict[str, Any] = {"name": name, "metric": metric, "quantization": quantization, **kwargs}
+        if dimension is not None:
+            payload["dimension"] = dimension
         self._request("POST", "/v1/collections", json=payload)
         return HttpCollection(self, name)
 
