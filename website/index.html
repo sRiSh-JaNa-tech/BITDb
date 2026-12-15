@@ -20,10 +20,11 @@
       BitDB
     </a>
     <nav aria-label="Primary">
+      <a href="#playground">Try Live</a>
       <a href="#how">How it works</a>
       <a href="#eda">Live EDA</a>
+      <a href="#aws">AWS Instances</a>
       <a href="#numbers">Benchmarks</a>
-      <a href="#start">Quick start</a>
       <a href="https://github.com/sRiSh-JaNa-tech/BITDb" target="_blank" rel="noopener noreferrer">GitHub</a>
     </nav>
   </div>
@@ -43,8 +44,8 @@
       so your collection can grow far past the memory of the machine it runs on.
     </p>
     <div class="actions">
-      <a class="btn btn-solid" href="#eda">Explore EDA telemetry</a>
-      <a class="btn btn-line" href="#start">Quick start</a>
+      <a class="btn btn-solid" href="#playground">Try BitDB live</a>
+      <a class="btn btn-line" href="#eda">Explore EDA telemetry</a>
       <a class="btn btn-ghost" href="https://github.com/sRiSh-JaNa-tech/BITDb" target="_blank" rel="noopener noreferrer">Read the code &rarr;</a>
     </div>
 
@@ -72,9 +73,160 @@
     </dl>
   </section>
 
-  <!-- ── HOW IT WORKS (Detailed 6-Stage ER2 Query Pipeline from architecture-4.md) ── -->
-  <section id="how" class="band">
+  <!-- ── INTERACTIVE LIVE PLAYGROUND (Try BitDB on the 670-Paper Dataset / AWS) ── -->
+  <section id="playground" class="band playground-section">
     <div class="wrap">
+      <div class="section-header-row">
+        <div>
+          <h2>Try BitDB live</h2>
+          <p class="section-lede">
+            Run semantic queries directly against the 670-paper research corpus (174,154 vectors).
+            Connect your AWS EC2 <code>bitdb-server</code> endpoint for live NVMe queries, or test immediately with real cached CLI traces.
+          </p>
+        </div>
+        <div class="pg-status-wrap">
+          <span class="pg-status-pill" id="pg-mode-pill">
+            <span class="pg-status-dot" id="pg-mode-dot" aria-hidden="true"></span>
+            <span id="pg-mode-label">Demo Dataset Cache</span>
+          </span>
+          <button type="button" class="btn btn-line btn-sm" id="btn-toggle-aws-cfg" aria-expanded="false" aria-controls="pg-aws-drawer">
+            Connect AWS Server
+          </button>
+        </div>
+      </div>
+
+      <!-- Collapsible AWS Endpoint Config Drawer -->
+      <div class="pg-aws-drawer" id="pg-aws-drawer" hidden>
+        <div class="pg-aws-grid">
+          <label>
+            <span>AWS Server Base URL (HTTPS)</span>
+            <input type="url" id="pg-api-url" placeholder="https://api.getbitdb.org or http://<ec2-ip>:8000" autocomplete="off">
+          </label>
+          <label>
+            <span>Collection Name</span>
+            <input type="text" id="pg-collection" value="research_papers" placeholder="research_papers">
+          </label>
+          <label>
+            <span>API Key (optional Bearer token)</span>
+            <input type="password" id="pg-api-key" placeholder="Leave blank if open">
+          </label>
+        </div>
+        <div class="pg-aws-actions">
+          <button type="button" class="btn btn-solid btn-sm" id="btn-test-aws">Test &amp; Connect (<code>/readyz</code>)</button>
+          <button type="button" class="btn btn-line btn-sm" id="btn-use-demo">Use Demo Cache</button>
+          <span class="pg-aws-msg" id="pg-aws-msg">Not connected to AWS yet — queries run against real cached CLI results from your 670-PDF corpus.</span>
+        </div>
+      </div>
+
+      <!-- Search Console Bar -->
+      <form class="pg-search-bar" id="pg-search-form">
+        <div class="pg-input-wrap">
+          <input type="text" id="pg-query-input" placeholder="Ask a question across 670 systems &amp; vector DB papers..." value="approximate nearest neighbor search on SSD" aria-label="Search query">
+        </div>
+        <div class="pg-controls">
+          <label class="pg-select">
+            <span>Top-K</span>
+            <select id="pg-topk">
+              <option value="5" selected>5</option>
+              <option value="3">3</option>
+              <option value="10">10</option>
+            </select>
+          </label>
+          <label class="pg-select">
+            <span>Probes</span>
+            <select id="pg-probes">
+              <option value="1">1</option>
+              <option value="4" selected>4</option>
+              <option value="8">8</option>
+              <option value="16">16</option>
+              <option value="0">Auto</option>
+            </select>
+          </label>
+          <label class="pg-toggle">
+            <input type="checkbox" id="pg-hybrid">
+            <span>Hybrid BM25</span>
+          </label>
+          <button type="submit" class="btn btn-solid" id="pg-submit-btn">Run Query</button>
+        </div>
+      </form>
+
+      <!-- Sample Query Chips -->
+      <div class="pg-presets" aria-label="Sample queries">
+        <span class="pg-presets-label">Try:</span>
+        <button type="button" class="pg-chip active" data-preset="approximate nearest neighbor search on SSD">ANNS on SSD</button>
+        <button type="button" class="pg-chip" data-preset="DiskANN fast accurate billion point nearest neighbor search on a single node">DiskANN single-node</button>
+        <button type="button" class="pg-chip" data-preset="cache friendly SIMD product quantization for vector databases">SIMD Product Quantization</button>
+        <button type="button" class="pg-chip" data-preset="page aligned graph layout for 4KB sector random access on flash drives">4KB Flash Page Alignment</button>
+      </div>
+
+      <!-- Two-Column Output: Top 5 Matches + CLI Telemetry Profile -->
+      <div class="pg-output-grid">
+        <!-- Left: Top 5 Ranked Results -->
+        <div class="pg-results-col">
+          <div class="pg-col-head">
+            <h3 id="pg-results-title">Top 5 Matches</h3>
+            <span class="pg-col-sub" id="pg-results-sub">Exact int8 dot-product ranking</span>
+          </div>
+          <div class="pg-hits-list" id="pg-hits-list"></div>
+        </div>
+
+        <!-- Right: CLI I/O & Latency Profile -->
+        <aside class="pg-telemetry-col">
+          <div class="pg-col-head">
+            <h3>CLI Telemetry &amp; SSD I/O Profile</h3>
+            <span class="pg-col-sub" id="pg-tel-source">BitDBSearch telemetry</span>
+          </div>
+
+          <div class="pg-tel-card">
+            <div class="pg-tel-hero">
+              <div>
+                <span class="pg-tel-k">SSD Bulk Read</span>
+                <strong class="pg-tel-big" id="tel-io-mb">0.60 MB</strong>
+                <span class="pg-tel-unit" id="tel-io-kb">614.22 KB read</span>
+              </div>
+              <div>
+                <span class="pg-tel-k">Total Latency</span>
+                <strong class="pg-tel-big" id="tel-total-ms">22.15 ms</strong>
+                <span class="pg-tel-unit" id="tel-scan-unit">3.85 ms SSD scan</span>
+              </div>
+            </div>
+
+            <!-- Latency Breakdown Visual Bar -->
+            <div class="pg-lat-bar-wrap">
+              <div class="pg-lat-bar-head">
+                <span>Latency Breakdown</span>
+                <span id="tel-lat-legend">Embed 15.87 ms &middot; Scan 3.85 ms &middot; Fetch 1.10 ms</span>
+              </div>
+              <div class="pg-lat-bar" aria-label="Latency breakdown bar">
+                <span class="lb-embed" id="bar-embed" style="width:76%"></span>
+                <span class="lb-scan" id="bar-scan" style="width:18%"></span>
+                <span class="lb-fetch" id="bar-fetch" style="width:6%"></span>
+              </div>
+            </div>
+
+            <dl class="pg-tel-rows">
+              <div><dt>Query Embedding</dt><dd id="tel-embed">15.87 ms</dd></div>
+              <div><dt>SSD Extent Scan</dt><dd id="tel-scan">3.85 ms</dd></div>
+              <div><dt>Passage Fetch</dt><dd id="tel-fetch">1.10 ms</dd></div>
+              <div><dt>Segments Probed</dt><dd id="tel-segs">4 &middot; [91, 83, 90, 219]</dd></div>
+              <div><dt>Extents Read / WAND Pruned</dt><dd id="tel-extents">5 read &middot; 0 pruned</dd></div>
+              <div><dt>Records Scored</dt><dd id="tel-scored">865 / 865 candidates</dd></div>
+              <div><dt>Corpus Pruned</dt><dd id="tel-pruned">99.50% skipped</dd></div>
+              <div><dt>LRU Cache Hits</dt><dd id="tel-cache">0 hits (cold SSD)</dd></div>
+            </dl>
+
+            <details class="pg-cli-raw">
+              <summary>View exact CLI profile output</summary>
+              <pre><code id="tel-raw-cli"></code></pre>
+            </details>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── HOW IT WORKS (Detailed 6-Stage ER2 Query Pipeline from architecture-4.md) ── -->
+  <section id="how" class="wrap">
       <div class="section-header-row">
         <div>
           <h2>How a query works (ER2 Pipeline)</h2>
@@ -288,11 +440,11 @@
           <code>Stage 1 Read (~14 KB)</code>
         </div>
       </div>
-    </div>
   </section>
 
   <!-- ── INTERACTIVE EDA TELEMETRY SUITE ── -->
-  <section id="eda" class="wrap eda-section">
+  <section id="eda" class="band eda-section">
+    <div class="wrap">
     <div class="section-header-row">
       <div>
         <h2>Live EDA telemetry</h2>
@@ -455,6 +607,156 @@
     </div>
 
     <div class="chart-tooltip" id="chart-tooltip" role="tooltip" hidden></div>
+    </div>
+  </section>
+
+  <!-- ── AWS DEPLOYMENT & 2 GB DATABASE INSTANCE SIZING ── -->
+  <section id="aws" class="wrap aws-section">
+    <div class="section-header-row">
+      <div>
+        <h2>AWS instance architecture (2&nbsp;GB database)</h2>
+        <p class="section-lede">
+          Because BitDB keeps &gt;99% of its index on NVMe/EBS rather than in DRAM, a full <strong>2&nbsp;GB BitDB database</strong>
+          (~3.5M &times; 384-dim int8 vectors) runs comfortably on a small, low-cost EC2 instance with room to spare for FastAPI and server-side embeddings.
+        </p>
+      </div>
+    </div>
+
+    <!-- Animated AWS Topology SVG -->
+    <figure class="diagram aws-diagram">
+      <svg viewBox="0 0 920 200" role="img" aria-labelledby="aws-dgm-title aws-dgm-desc">
+        <title id="aws-dgm-title">BitDB AWS EC2 deployment topology for a 2 GB database</title>
+        <desc id="aws-dgm-desc">Cloudflare Pages frontend sends HTTPS queries to Caddy TLS proxy on AWS EC2, which forwards to FastAPI bitdb-server and the C++17 libbitdb engine reading 128 KB extents from a 30 GB gp3 EBS volume.</desc>
+        <defs>
+          <marker id="arr-aws" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#1c1b19"/>
+          </marker>
+          <marker id="arr-aws-acc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#b0532a"/>
+          </marker>
+        </defs>
+
+        <text x="16" y="22" class="zone">EDGE (CLOUDFLARE PAGES)</text>
+        <text x="242" y="22" class="zone">AWS EC2 INSTANCE (t3.medium &middot; 2 vCPU AVX2 &middot; 4 GB RAM)</text>
+        <text x="720" y="22" class="zone">EBS gp3 STORAGE</text>
+
+        <!-- EC2 bounding box -->
+        <rect x="234" y="34" width="464" height="148" rx="3" fill="none" stroke="#d6d2c7" stroke-dasharray="5 4" stroke-width="1.2"/>
+
+        <!-- Box 1: Cloudflare Pages -->
+        <rect x="16" y="58" width="170" height="84" rx="2" class="box"/>
+        <text x="101" y="84" class="t">Web Playground</text>
+        <text x="101" y="103" class="s">getbitdb.pages.dev</text>
+        <text x="101" y="121" class="s">POST /v1/.../query</text>
+
+        <path d="M186,100 L248,100" class="ln flow-accent" marker-end="url(#arr-aws-acc)"/>
+
+        <!-- Box 2: Caddy TLS -->
+        <rect x="252" y="58" width="128" height="84" rx="2" class="box"/>
+        <text x="316" y="84" class="t">Caddy TLS</text>
+        <text x="316" y="103" class="s">Auto HTTPS :443</text>
+        <text x="316" y="121" class="s">Rate Limit + CORS</text>
+
+        <path d="M380,100 L414,100" class="ln flow-line" marker-end="url(#arr-aws)"/>
+
+        <!-- Box 3: FastAPI + libbitdb -->
+        <rect x="418" y="48" width="262" height="106" rx="2" class="box"/>
+        <text x="549" y="72" class="t">bitdb-server + libbitdb.so</text>
+        <text x="549" y="92" class="s">FastAPI + MiniLM Embedder (~750 MB RAM)</text>
+        <text x="549" y="110" class="s">BitDB Routing Index (&lt; 8 MB) + 32 MB LRU</text>
+        <rect x="458" y="122" width="182" height="20" rx="2" class="badge-pill"/>
+        <text x="549" y="135" class="badge-txt">~2.6 GB free OS page cache</text>
+
+        <path d="M680,100 L716,100" class="ln flow-accent" marker-end="url(#arr-aws-acc)"/>
+
+        <!-- Box 4: EBS gp3 -->
+        <rect x="720" y="54" width="184" height="94" rx="2" class="box"/>
+        <text x="812" y="78" class="t">EBS gp3 NVMe</text>
+        <text x="812" y="97" class="s">30 GB &middot; 3,000 IOPS</text>
+        <text x="812" y="115" class="s">250 MB/s throughput</text>
+        <text x="812" y="133" class="s" style="fill:#b0532a;font-weight:500;">2 GB BitDB Extents</text>
+
+        <!-- Packets -->
+        <circle r="3.5" class="packet packet-accent">
+          <animateMotion dur="2.2s" repeatCount="indefinite" path="M186,100 L248,100" />
+        </circle>
+        <circle r="3.5" class="packet">
+          <animateMotion dur="2.2s" begin="0.6s" repeatCount="indefinite" path="M380,100 L414,100" />
+        </circle>
+        <circle r="3.5" class="packet packet-accent">
+          <animateMotion dur="2.2s" begin="1.1s" repeatCount="indefinite" path="M680,100 L716,100" />
+        </circle>
+      </svg>
+    </figure>
+
+    <!-- Interactive Instance Tier Selector for 2 GB Database -->
+    <div class="aws-tier-grid" id="aws-tier-grid">
+      <article class="aws-card" tabindex="0" data-tier="starter">
+        <div class="aws-card-top">
+          <span class="aws-tag">Budget Demo</span>
+          <span class="aws-price">~$13 / mo</span>
+        </div>
+        <h3><code>t4g.small</code> / <code>t3.small</code></h3>
+        <p class="aws-spec-line">2 vCPU &middot; 2 GB RAM &middot; 20 GB gp3 (3,000 IOPS)</p>
+        <p class="aws-desc">Minimum footprint for a 2&nbsp;GB BitDB database + FastAPI + ONNX MiniLM (~1.0&nbsp;GB total RAM). Great for live portfolio demos and low-traffic APIs.</p>
+        <div class="aws-ram-bar">
+          <span style="width:4%;background:#3d6b4f" title="BitDB Index + LRU"></span>
+          <span style="width:45%;background:#b0532a" title="FastAPI + Embedder + OS"></span>
+          <span style="width:51%;background:#d6d2c7" title="Page Cache Headroom"></span>
+        </div>
+        <span class="aws-ram-note">~1.0 GB RAM used &middot; ~1.0 GB Linux page cache</span>
+      </article>
+
+      <article class="aws-card recommended active" tabindex="0" data-tier="recommended">
+        <div class="aws-card-top">
+          <span class="aws-tag tag-rec">Recommended for 2 GB DB</span>
+          <span class="aws-price">~$30 / mo</span>
+        </div>
+        <h3><code>t3.medium</code> <small>(or <code>c6i.large</code>)</small></h3>
+        <p class="aws-spec-line">2 vCPU (x86 AVX2) &middot; 4 GB RAM &middot; 30 GB gp3 (250 MB/s)</p>
+        <p class="aws-desc">Sweet spot for a 2&nbsp;GB database: native <strong>AVX2 Harley-Seal SIMD</strong> + enough OS page cache (~2.6&nbsp;GB) to keep every hot 128&nbsp;KB extent warm in RAM.</p>
+        <div class="aws-ram-bar">
+          <span style="width:2%;background:#3d6b4f" title="BitDB Index + LRU"></span>
+          <span style="width:28%;background:#b0532a" title="FastAPI + Embedder + OS"></span>
+          <span style="width:70%;background:#d6d2c7" title="Page Cache Headroom"></span>
+        </div>
+        <span class="aws-ram-note">~1.2 GB RAM used &middot; ~2.8 GB Linux page cache (covers entire 2 GB DB)</span>
+      </article>
+
+      <article class="aws-card" tabindex="0" data-tier="nvme">
+        <div class="aws-card-top">
+          <span class="aws-tag">Scale-Up / Local NVMe</span>
+          <span class="aws-price">~$125 / mo</span>
+        </div>
+        <h3><code>i4i.large</code></h3>
+        <p class="aws-spec-line">2 vCPU (AVX-512) &middot; 16 GB RAM &middot; 468 GB Nitro NVMe</p>
+        <p class="aws-desc">Built for scaling far beyond 2&nbsp;GB (10M&ndash;50M vectors) with local AWS Nitro NVMe SSDs delivering sub-millisecond cold 128&nbsp;KB sequential extent reads.</p>
+        <div class="aws-ram-bar">
+          <span style="width:2%;background:#3d6b4f" title="BitDB Index + LRU"></span>
+          <span style="width:8%;background:#b0532a" title="FastAPI + Embedder + OS"></span>
+          <span style="width:90%;background:#d6d2c7" title="Page Cache Headroom"></span>
+        </div>
+        <span class="aws-ram-note">Sub-ms cold NVMe reads &middot; Scales to 100+ GB database</span>
+      </article>
+    </div>
+
+    <aside class="note">
+      <h3>Cost comparison for a 2&nbsp;GB corpus (~3.5M &times; 384-dim vectors)</h3>
+      <p>
+        Serving the same ~3.5M 384-dim vectors in an in-memory HNSW database requires <strong>6.5&ndash;8&nbsp;GB of RAM</strong>
+        just for the graph (forcing an <code>r6i.large</code> or <code>m6i.xlarge</code> at <strong>$95&ndash;$140/mo</strong>).
+        BitDB serves it on a <code>t3.medium</code> at <strong>~$30/mo</strong> — <strong>3&times; to 5&times; lower AWS cost</strong>.
+      </p>
+    </aside>
+
+    <div class="code aws-code">
+      <div class="code-head"><span>shell &middot; Deploy on AWS EC2 (deploy/aws/)</span><button class="copy" data-target="c-aws">Copy</button></div>
+<pre id="c-aws"><code><span class="c"># On Ubuntu 24.04 EC2 (t3.medium + 30 GB gp3 EBS mounted at /mnt/bitdb_ebs):</span>
+git clone https://github.com/sRiSh-JaNa-tech/BITDb.git /opt/bitdb
+cd /opt/bitdb/deploy/aws
+BITDB_DOMAIN=api.getbitdb.org docker compose -f docker-compose.aws.yml up -d --build
+<span class="c"># Then paste https://api.getbitdb.org into "Connect AWS Server" above.</span></code></pre>
+    </div>
   </section>
 
   <!-- ── WHAT'S IN THE REPOSITORY ── -->
