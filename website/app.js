@@ -535,16 +535,15 @@
     }
   ];
 
+  const DEFAULT_AWS_URL = "https://44-192-106-55.sslip.io";
   const pgForm = document.getElementById("pg-search-form");
   const pgInput = document.getElementById("pg-query-input");
   const pgTopK = document.getElementById("pg-topk");
   const pgProbes = document.getElementById("pg-probes");
   const pgHybrid = document.getElementById("pg-hybrid");
   const pgSubmit = document.getElementById("pg-submit-btn");
-  const pgHitsList = document.getElementById("pg-hits-list");
-  const pgResultsTitle = document.getElementById("pg-results-title");
-  const pgResultsSub = document.getElementById("pg-results-sub");
-  const pgTelSource = document.getElementById("pg-tel-source");
+  const chatMessages = document.getElementById("chat-messages");
+  const btnClearChat = document.getElementById("btn-clear-chat");
   const pgModePill = document.getElementById("pg-mode-pill");
   const pgModeLabel = document.getElementById("pg-mode-label");
   const pgAwsDrawer = document.getElementById("pg-aws-drawer");
@@ -557,21 +556,40 @@
   const pgAwsMsg = document.getElementById("pg-aws-msg");
 
   let awsConfig = {
-    url: (localStorage.getItem("bitdb_aws_url") || "").trim(),
+    url: (localStorage.getItem("bitdb_aws_url") || DEFAULT_AWS_URL).trim(),
     collection: (localStorage.getItem("bitdb_aws_col") || "research_papers").trim(),
     key: (localStorage.getItem("bitdb_aws_key") || "").trim(),
     connected: false
   };
-  if (pgApiUrl && awsConfig.url) pgApiUrl.value = awsConfig.url;
-  if (pgCollection && awsConfig.collection) pgCollection.value = awsConfig.collection;
+  if (pgApiUrl) pgApiUrl.value = awsConfig.url;
+  if (pgCollection) pgCollection.value = awsConfig.collection;
   if (pgApiKey && awsConfig.key) pgApiKey.value = awsConfig.key;
 
   function setConnectionUI(isLive, msg) {
     awsConfig.connected = isLive;
     if (pgModePill) pgModePill.classList.toggle("live", isLive);
-    if (pgModeLabel) pgModeLabel.textContent = isLive ? "Live AWS Connected" : "Demo Dataset Cache";
-    if (pgTelSource) pgTelSource.textContent = isLive ? "Live AWS bitdb-server" : "Cached CLI profile (670 PDFs)";
+    if (pgModeLabel) pgModeLabel.textContent = isLive ? "Live AWS · c7i-flex.large" : "Demo Cache";
     if (pgAwsMsg && msg) pgAwsMsg.textContent = msg;
+  }
+
+  async function probeAwsHealth(base, col, key, silent) {
+    if (!base) return false;
+    if (!silent && pgAwsMsg) pgAwsMsg.textContent = "Checking " + base + "/readyz ...";
+    try {
+      const headers = key ? { Authorization: "Bearer " + key } : {};
+      const resp = await fetch(base + "/readyz", { headers: headers });
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      const info = await resp.json();
+      awsConfig = { url: base, collection: col, key: key, connected: true };
+      const embStr = info.embedder && info.embedder.enabled
+        ? info.embedder.backend + " (" + info.embedder.device + ")"
+        : "vector-only";
+      setConnectionUI(true, "Connected to AWS BitDB v" + (info.engine_version || "5.0") + " · Embedder: " + embStr + " · Collection: " + col);
+      return true;
+    } catch (err) {
+      setConnectionUI(false, "AWS endpoint " + base + " is warming up or unreachable (" + err.message + "). Using Demo Cache until ready.");
+      return false;
+    }
   }
 
   if (btnToggleAws && pgAwsDrawer) {
@@ -584,7 +602,7 @@
 
   if (btnUseDemo) {
     btnUseDemo.addEventListener("click", function () {
-      setConnectionUI(false, "Switched to Demo Dataset Cache (real 670-PDF corpus traces).");
+      setConnectionUI(false, "Using Demo Dataset Cache (real 670-PDF corpus traces).");
     });
   }
 
@@ -593,27 +611,10 @@
       const base = (pgApiUrl ? pgApiUrl.value : "").trim().replace(/\/+$/, "");
       const col = (pgCollection ? pgCollection.value : "research_papers").trim() || "research_papers";
       const key = (pgApiKey ? pgApiKey.value : "").trim();
-      if (!base) {
-        setConnectionUI(false, "Enter your AWS EC2 HTTPS/HTTP server URL first (e.g. https://api.getbitdb.org).");
-        return;
-      }
-      if (pgAwsMsg) pgAwsMsg.textContent = "Checking " + base + "/readyz ...";
-      try {
-        const headers = key ? { Authorization: "Bearer " + key } : {};
-        const resp = await fetch(base + "/readyz", { headers: headers });
-        if (!resp.ok) throw new Error("HTTP " + resp.status);
-        const info = await resp.json();
-        awsConfig = { url: base, collection: col, key: key, connected: true };
-        localStorage.setItem("bitdb_aws_url", base);
-        localStorage.setItem("bitdb_aws_col", col);
-        if (key) localStorage.setItem("bitdb_aws_key", key);
-        const embStr = info.embedder && info.embedder.enabled
-          ? info.embedder.backend + " (" + info.embedder.device + ")"
-          : "vector-only";
-        setConnectionUI(true, "Connected to AWS BitDB v" + (info.engine_version || "5.0") + " · Embedder: " + embStr + " · Collection: " + col);
-      } catch (err) {
-        setConnectionUI(false, "Could not reach " + base + "/readyz (" + err.message + "). Falling back to Demo Dataset Cache.");
-      }
+      localStorage.setItem("bitdb_aws_url", base);
+      localStorage.setItem("bitdb_aws_col", col);
+      if (key) localStorage.setItem("bitdb_aws_key", key);
+      await probeAwsHealth(base, col, key, false);
     });
   }
 
@@ -625,17 +626,65 @@
       .replace(/"/g, "&quot;");
   }
 
-  function renderPlaygroundResult(query, hits, tel, isLive) {
-    const k = hits.length;
-    if (pgResultsTitle) pgResultsTitle.textContent = "Top " + k + " Matches";
-    if (pgResultsSub) pgResultsSub.textContent = isLive ? "Live AWS EC2 response" : "Exact int8 dot-product ranking (670-PDF corpus)";
+  function scrollChatBottom() {
+    if (chatMessages) chatMessages.scrollTop = chatMessages.scrollHeight;
+  }
 
+  function appendWelcomeMessage() {
+    if (!chatMessages) return;
+    chatMessages.innerHTML =
+      '<div class="chat-msg bot">' +
+      '<div class="chat-bubble-bot chat-welcome">' +
+      '<p><strong>Welcome to BitDB Query Chat.</strong> Ask any technical question across the 670-paper vector &amp; storage systems corpus (174,154 vectors).</p>' +
+      '<p>Each response shows the <strong>Top-5 ranked matches</strong> alongside exact <strong>SSD MB read</strong>, <strong>latency breakdown</strong>, <strong>segments probed</strong>, and the full <strong>CLI telemetry profile</strong>.</p>' +
+      '</div></div>';
+  }
+
+  if (btnClearChat) {
+    btnClearChat.addEventListener("click", function () {
+      appendWelcomeMessage();
+    });
+  }
+
+  function appendUserBubble(query, topK, probes, hybrid) {
+    if (!chatMessages) return;
+    const div = document.createElement("div");
+    div.className = "chat-msg user";
+    div.innerHTML =
+      '<div class="chat-bubble-user">' +
+      escapeHtml(query) +
+      '<span class="msg-meta">Top-' + topK + ' · probes=' + (probes === 0 ? "auto" : probes) + (hybrid ? " · hybrid BM25" : "") + '</span>' +
+      '</div>';
+    chatMessages.appendChild(div);
+    scrollChatBottom();
+  }
+
+  function appendTypingBubble() {
+    if (!chatMessages) return null;
+    const div = document.createElement("div");
+    div.className = "chat-msg bot";
+    div.innerHTML =
+      '<div class="chat-bubble-bot"><span class="chat-typing">' +
+      '<span class="typing-dots"><span></span><span></span><span></span></span>' +
+      (awsConfig.connected ? "Scanning 128 KB extents on AWS EC2..." : "Running BitDB retrieval...") +
+      '</span></div>';
+    chatMessages.appendChild(div);
+    scrollChatBottom();
+    return div;
+  }
+
+  function renderBotReply(targetEl, query, hits, tel, isLive) {
+    if (!chatMessages) return;
+    const ioMb = tel.bytesRead / (1024 * 1024);
+    const ioKb = tel.bytesRead / 1024;
+    const sumMs = Math.max(0.01, tel.embedMs + tel.scanMs + tel.fetchMs);
+    const pEmb = (tel.embedMs / sumMs) * 100;
+    const pScan = (tel.scanMs / sumMs) * 100;
+    const pFetch = Math.max(2, 100 - pEmb - pScan);
     const maxScore = hits.length ? Math.max.apply(null, hits.map(function (h) { return Math.abs(h.score || 1); })) : 1;
-    if (pgHitsList) {
-      if (!hits.length) {
-        pgHitsList.innerHTML = '<div class="pg-hit-card"><p class="pg-hit-passage">No matching records returned.</p></div>';
-      } else {
-        pgHitsList.innerHTML = hits.map(function (h, i) {
+
+    const hitsHtml = hits.length
+      ? hits.map(function (h, i) {
           const pct = Math.max(18, Math.min(100, (Math.abs(h.score || 0) / (maxScore || 1)) * 100));
           const scoreStr = typeof h.score === "number"
             ? (h.score > 10 ? Math.round(h.score).toLocaleString() : h.score.toFixed(4))
@@ -644,7 +693,7 @@
             ? escapeHtml(h.file) + (h.page !== undefined && h.page !== null ? " · Page " + escapeHtml(h.page) : "")
             : "Record ID: " + escapeHtml(h.id || ("doc_" + i));
           return (
-            '<article class="pg-hit-card" style="animation-delay:' + (i * 45) + 'ms">' +
+            '<article class="pg-hit-card">' +
             '<div class="pg-hit-top">' +
             '<span class="pg-hit-rank">RANK #' + (i + 1) + '</span>' +
             '<span class="pg-hit-score">Score: ' + scoreStr + '</span>' +
@@ -654,75 +703,67 @@
             '<div class="pg-score-bar"><span style="width:' + pct.toFixed(1) + '%"></span></div>' +
             '</article>'
           );
-        }).join("");
-      }
+        }).join("")
+      : '<div class="pg-hit-card"><p class="pg-hit-passage">No matching records returned.</p></div>';
+
+    const cliBox =
+      "  +-- LATENCY & I/O PROFILE (" + (isLive ? "AWS EC2 LIVE" : "DEMO CACHE") + ") ----------+\n" +
+      "  |  Query Embedding : " + tel.embedMs.toFixed(2) + " ms\n" +
+      "  |  Segments Probed : " + tel.segsLabel + "\n" +
+      "  |  Extents Read    : " + tel.extentsRead + " (" + tel.wandPruned + " WAND pruned, " + tel.cacheHits + " cache hits)\n" +
+      "  |  Records Scored  : " + tel.scored + " / " + tel.candidates + " (" + tel.prunedPct.toFixed(2) + "% corpus pruned)\n" +
+      "  |  SSD Extent Scan : " + tel.scanMs.toFixed(2) + " ms\n" +
+      "  |  Bulk I/O Read   : " + ioMb.toFixed(2) + " MB (" + ioKb.toFixed(2) + " KB)\n" +
+      "  |  Passage Fetch   : " + tel.fetchMs.toFixed(2) + " ms\n" +
+      "  |  Total Latency   : " + tel.totalMs.toFixed(2) + " ms\n" +
+      "  +-----------------------------------------------------+";
+
+    const html =
+      '<div class="chat-bubble-bot">' +
+      '<div class="bot-tel-strip">' +
+        '<div class="bot-tel-item"><span>SSD Read</span><strong>' + ioMb.toFixed(2) + ' MB</strong><small>' + ioKb.toFixed(1) + ' KB bulk I/O</small></div>' +
+        '<div class="bot-tel-item"><span>Total Latency</span><strong>' + tel.totalMs.toFixed(2) + ' ms</strong><small>' + tel.scanMs.toFixed(2) + ' ms SSD scan</small></div>' +
+        '<div class="bot-tel-item"><span>Probed / Extents</span><strong>' + tel.extentsRead + ' extents</strong><small>' + escapeHtml(tel.segsLabel) + '</small></div>' +
+        '<div class="bot-tel-item"><span>Scored / Pruned</span><strong>' + tel.scored.toLocaleString() + '</strong><small>' + tel.prunedPct.toFixed(2) + '% pruned · ' + tel.wandPruned + ' WAND</small></div>' +
+      '</div>' +
+      '<div class="pg-lat-bar-wrap">' +
+        '<div class="pg-lat-bar-head">' +
+          '<span>' + (isLive ? "Live AWS bitdb-server" : "Cached 670-PDF CLI trace") + '</span>' +
+          '<span>Embed ' + tel.embedMs.toFixed(2) + ' ms · Scan ' + tel.scanMs.toFixed(2) + ' ms · Fetch ' + tel.fetchMs.toFixed(2) + ' ms</span>' +
+        '</div>' +
+        '<div class="pg-lat-bar">' +
+          '<span class="lb-embed" style="width:' + pEmb.toFixed(1) + '%"></span>' +
+          '<span class="lb-scan" style="width:' + pScan.toFixed(1) + '%"></span>' +
+          '<span class="lb-fetch" style="width:' + pFetch.toFixed(1) + '%"></span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="bot-hits-list">' + hitsHtml + '</div>' +
+      '<details class="pg-cli-raw"><summary>View exact CLI profile output</summary><pre><code>' + escapeHtml(cliBox) + '</code></pre></details>' +
+      '</div>';
+
+    if (targetEl) {
+      targetEl.innerHTML = html;
+    } else {
+      const div = document.createElement("div");
+      div.className = "chat-msg bot";
+      div.innerHTML = html;
+      chatMessages.appendChild(div);
     }
-
-    // Update CLI telemetry panel
-    const ioMb = tel.bytesRead / (1024 * 1024);
-    const ioKb = tel.bytesRead / 1024;
-    const sumMs = Math.max(0.01, tel.embedMs + tel.scanMs + tel.fetchMs);
-    const pEmb = (tel.embedMs / sumMs) * 100;
-    const pScan = (tel.scanMs / sumMs) * 100;
-    const pFetch = Math.max(2, 100 - pEmb - pScan);
-
-    const setTxt = function (id, val) { const el = document.getElementById(id); if (el) el.textContent = val; };
-    setTxt("tel-io-mb", ioMb.toFixed(2) + " MB");
-    setTxt("tel-io-kb", ioKb.toFixed(2) + " KB bulk SSD read");
-    setTxt("tel-total-ms", tel.totalMs.toFixed(2) + " ms");
-    setTxt("tel-scan-unit", tel.scanMs.toFixed(2) + " ms SSD extent scan");
-    setTxt("tel-lat-legend", "Embed " + tel.embedMs.toFixed(2) + " ms · Scan " + tel.scanMs.toFixed(2) + " ms · Fetch " + tel.fetchMs.toFixed(2) + " ms");
-    setTxt("tel-embed", tel.embedMs.toFixed(2) + " ms");
-    setTxt("tel-scan", tel.scanMs.toFixed(2) + " ms");
-    setTxt("tel-fetch", tel.fetchMs.toFixed(2) + " ms");
-    setTxt("tel-segs", tel.segsLabel);
-    setTxt("tel-extents", tel.extentsRead + " read · " + tel.wandPruned + " WAND pruned");
-    setTxt("tel-scored", tel.scored.toLocaleString() + " / " + tel.candidates.toLocaleString() + " candidates");
-    setTxt("tel-pruned", tel.prunedPct.toFixed(2) + "% of 174,154 skipped");
-    setTxt("tel-cache", tel.cacheHits + " hit" + (tel.cacheHits === 1 ? "" : "s"));
-
-    const bEmb = document.getElementById("bar-embed");
-    const bScan = document.getElementById("bar-scan");
-    const bFetch = document.getElementById("bar-fetch");
-    if (bEmb) bEmb.style.width = pEmb.toFixed(1) + "%";
-    if (bScan) bScan.style.width = pScan.toFixed(1) + "%";
-    if (bFetch) bFetch.style.width = pFetch.toFixed(1) + "%";
-
-    const rawCli = document.getElementById("tel-raw-cli");
-    if (rawCli) {
-      rawCli.textContent =
-        "  +-- LATENCY & I/O PROFILE ----------------------------+\n" +
-        "  |  Query           : " + query.slice(0, 34) + (query.length > 34 ? "..." : "") + "\n" +
-        "  |  Query Embedding : " + tel.embedMs.toFixed(2) + " ms\n" +
-        "  |  Segments Probed : " + tel.segsLabel + "\n" +
-        "  |  Extents Read    : " + tel.extentsRead + " (" + tel.wandPruned + " WAND pruned)\n" +
-        "  |  Records Scored  : " + tel.scored + " / " + tel.candidates + " candidates\n" +
-        "  |  SSD Extent Scan : " + tel.scanMs.toFixed(2) + " ms\n" +
-        "  |  Bulk I/O Read   : " + ioMb.toFixed(2) + " MB (" + ioKb.toFixed(2) + " KB)\n" +
-        "  |  Passage Fetch   : " + tel.fetchMs.toFixed(2) + " ms\n" +
-        "  |  Total Latency   : " + tel.totalMs.toFixed(2) + " ms\n" +
-        "  +-----------------------------------------------------+";
-    }
+    scrollChatBottom();
   }
 
-  function runDemoQuery(query, topK, probes) {
+  function computeDemoResponse(query, topK, probes) {
     const tokens = query.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
     const ranked = DEMO_PASSAGES.map(function (p) {
       let overlap = 0;
       const hay = (p.file + " " + p.text + " " + p.tags.join(" ")).toLowerCase();
       tokens.forEach(function (t) { if (t.length > 1 && hay.indexOf(t) !== -1) overlap += 1; });
-      const adjScore = p.score + overlap * 420;
-      return { id: p.file + "#p" + p.page, file: p.file, page: p.page, score: adjScore, text: p.text };
+      return { id: p.file + "#p" + p.page, file: p.file, page: p.page, score: p.score + overlap * 420, text: p.text };
     }).sort(function (a, b) { return b.score - a.score; }).slice(0, topK);
 
     const effProbes = probes === 0 ? 4 : probes;
     const scale = effProbes / 4;
-    const segSets = [
-      [91, 83, 90, 219],
-      [126, 62, 54, 110],
-      [36, 38, 108, 32],
-      [46, 44, 45, 47]
-    ];
+    const segSets = [[91, 83, 90, 219], [126, 62, 54, 110], [36, 38, 108, 32], [46, 44, 45, 47]];
     const hash = tokens.reduce(function (acc, t) { return acc + t.charCodeAt(0); }, 0);
     const chosenSegs = segSets[hash % segSets.length].slice(0, Math.min(4, effProbes));
     const scored = Math.round(2294 * scale);
@@ -731,24 +772,20 @@
     const embedMs = 16.4 + (hash % 7) * 0.45;
     const scanMs = 2.88 * scale;
     const fetchMs = 0.11;
-    const totalMs = embedMs + scanMs + fetchMs + 0.42;
-    const extentsRead = Math.max(1, Math.round(12 * scale));
-    const wandPruned = Math.max(0, Math.round(3 * scale));
-
-    renderPlaygroundResult(query, ranked, {
-      embedMs: embedMs,
-      scanMs: scanMs,
-      fetchMs: fetchMs,
-      totalMs: totalMs,
-      bytesRead: bytesRead,
-      extentsRead: extentsRead,
-      wandPruned: wandPruned,
-      scored: scored,
-      candidates: candidates,
-      prunedPct: Math.max(0, (1 - scored / 174154) * 100),
-      cacheHits: 0,
-      segsLabel: effProbes + " · [" + chosenSegs.join(", ") + (effProbes > 4 ? ", ..." : "") + "]"
-    }, false);
+    return {
+      hits: ranked,
+      tel: {
+        embedMs: embedMs, scanMs: scanMs, fetchMs: fetchMs,
+        totalMs: embedMs + scanMs + fetchMs + 0.42,
+        bytesRead: bytesRead,
+        extentsRead: Math.max(1, Math.round(12 * scale)),
+        wandPruned: Math.max(0, Math.round(3 * scale)),
+        scored: scored, candidates: candidates,
+        prunedPct: Math.max(0, (1 - scored / 174154) * 100),
+        cacheHits: 0,
+        segsLabel: effProbes + " segs [" + chosenSegs.join(",") + (effProbes > 4 ? ",.." : "") + "]"
+      }
+    };
   }
 
   async function executePlaygroundQuery(query) {
@@ -758,12 +795,19 @@
     const probes = parseInt(pgProbes ? pgProbes.value : "4", 10);
     const hybrid = Boolean(pgHybrid && pgHybrid.checked);
 
+    appendUserBubble(q, topK, probes, hybrid);
+    if (pgInput) pgInput.value = "";
+    const typingEl = appendTypingBubble();
+
     if (!awsConfig.connected || !awsConfig.url) {
-      runDemoQuery(q, topK, probes);
+      setTimeout(function () {
+        const demo = computeDemoResponse(q, topK, probes);
+        renderBotReply(typingEl, q, demo.hits, demo.tel, false);
+      }, 220);
       return;
     }
 
-    if (pgSubmit) { pgSubmit.disabled = true; pgSubmit.textContent = "Querying AWS..."; }
+    if (pgSubmit) { pgSubmit.disabled = true; pgSubmit.textContent = "..."; }
     try {
       const headers = { "Content-Type": "application/json" };
       if (awsConfig.key) headers.Authorization = "Bearer " + awsConfig.key;
@@ -795,25 +839,22 @@
       const totalMs = Number(st.total_ms || 0) + embedMs || wallMs;
       const fetchMs = Math.max(0.05, totalMs - embedMs - scanMs);
       const scored = Number(st.candidates_scored || hits.length);
-      renderPlaygroundResult(q, hits, {
-        embedMs: embedMs,
-        scanMs: scanMs,
-        fetchMs: fetchMs,
-        totalMs: totalMs,
+      renderBotReply(typingEl, q, hits, {
+        embedMs: embedMs, scanMs: scanMs, fetchMs: fetchMs, totalMs: totalMs,
         bytesRead: Number(st.bytes_read || 0),
         extentsRead: Number(st.extents_read || 0),
         wandPruned: Number(st.extents_pruned_wand || 0),
-        scored: scored,
-        candidates: scored,
+        scored: scored, candidates: scored,
         prunedPct: Math.max(0, (1 - scored / 174154) * 100),
         cacheHits: Number(st.cache_hits || 0),
-        segsLabel: (st.partitions_probed || probes) + " partitions probed"
+        segsLabel: (st.partitions_probed || probes) + " partitions"
       }, true);
     } catch (err) {
-      setConnectionUI(false, "AWS query failed (" + err.message + ") — displaying Demo Dataset Cache.");
-      runDemoQuery(q, topK, probes);
+      setConnectionUI(false, "AWS query failed (" + err.message + ") — fell back to Demo Cache.");
+      const demo = computeDemoResponse(q, topK, probes);
+      renderBotReply(typingEl, q, demo.hits, demo.tel, false);
     } finally {
-      if (pgSubmit) { pgSubmit.disabled = false; pgSubmit.textContent = "Run Query"; }
+      if (pgSubmit) { pgSubmit.disabled = false; pgSubmit.textContent = "Send →"; }
     }
   }
 
@@ -826,10 +867,7 @@
 
   document.querySelectorAll(".pg-chip").forEach(function (chip) {
     chip.addEventListener("click", function () {
-      document.querySelectorAll(".pg-chip").forEach(function (c) { c.classList.remove("active"); });
-      chip.classList.add("active");
       const q = chip.getAttribute("data-preset") || "";
-      if (pgInput) pgInput.value = q;
       executePlaygroundQuery(q);
     });
   });
@@ -848,5 +886,6 @@
   animateCountUps();
   renderSampleQuery(0);
   activateTab("scaling");
-  executePlaygroundQuery(pgInput ? pgInput.value : "approximate nearest neighbor search on SSD");
+  appendWelcomeMessage();
+  probeAwsHealth(awsConfig.url, awsConfig.collection, awsConfig.key, true);
 })();
