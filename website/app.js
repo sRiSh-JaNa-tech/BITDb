@@ -535,7 +535,7 @@
     }
   ];
 
-  const DEFAULT_AWS_URL = "https://44-192-106-55.sslip.io";
+  const DEFAULT_AWS_URL = "https://98-80-135-185.sslip.io";
   const pgForm = document.getElementById("pg-search-form");
   const pgInput = document.getElementById("pg-query-input");
   const pgTopK = document.getElementById("pg-topk");
