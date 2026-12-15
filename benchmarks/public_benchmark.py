@@ -58,13 +58,13 @@ def pct(vals: list[float], p: float) -> float:
     return s[min(len(s) - 1, int(len(s) * p))]
 
 
-def bench_bitdb(train, test, gt, k, probes_list, cache_mb):
+def bench_bitdb(train, test, gt, k, probes_list, cache_mb, quantization="float32"):
     from bitdb_sdk import PersistentClient
 
-    out = {"system": "BitDB", "runs": []}
+    out = {"system": f"BitDB ({quantization})", "runs": []}
     with tempfile.TemporaryDirectory() as td, PersistentClient(td) as client:
         col = client.create_collection(
-            "bench", dimension=train.shape[1], metric="cosine", quantization="float32",
+            "bench", dimension=train.shape[1], metric="cosine", quantization=quantization,
             wal_compact_threshold=0, extent_cache_mb=cache_mb,
         )
         t0 = time.perf_counter()
@@ -82,7 +82,7 @@ def bench_bitdb(train, test, gt, k, probes_list, cache_mb):
             ram_index_mb=st["ram_routing_bytes"] / 1e6, disk_mb=st["disk_bytes"] / 1e6,
             partitions=st["num_partitions"], extents=st["num_extents"],
         )
-        print(f"BitDB: built in {out['build_s']:.0f}s, {st['num_partitions']} partitions, {st['num_extents']} extents, "
+        print(f"{out['system']}: built in {out['build_s']:.0f}s, {st['num_partitions']} partitions, {st['num_extents']} extents, "
               f"routing RAM {out['ram_index_mb']:.1f} MB, disk {out['disk_mb']:.0f} MB", flush=True)
 
         for probes in probes_list:
@@ -154,6 +154,7 @@ def main() -> None:
     ap.add_argument("--hnsw-m", type=int, default=16)
     ap.add_argument("--hnsw-efc", type=int, default=200)
     ap.add_argument("--cache-mb", type=int, default=32, help="BitDB extent cache size")
+    ap.add_argument("--quantization", default="float32", choices=["float32", "int8"])
     ap.add_argument("--skip-hnsw", action="store_true")
     ap.add_argument("--json", help="write results here")
     args = ap.parse_args()
@@ -165,7 +166,8 @@ def main() -> None:
         "dataset": Path(args.data).name, "num_vectors": int(train.shape[0]), "dim": int(train.shape[1]),
         "metric": metric, "queries": int(len(test)), "top_k": args.top_k,
         "machine": f"{platform.system()} {platform.machine()}",
-        "systems": [bench_bitdb(train, test, gt, args.top_k, [int(p) for p in args.probes.split(",")], args.cache_mb)],
+        "systems": [bench_bitdb(train, test, gt, args.top_k, [int(p) for p in args.probes.split(",")], args.cache_mb,
+                                args.quantization)],
     }
     if not args.skip_hnsw:
         results["systems"].append(

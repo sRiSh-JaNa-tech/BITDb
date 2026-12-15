@@ -39,10 +39,10 @@ static bool test_crc32c_vectors() {
 
     // Hardware and slice-by-8 software paths must agree for every length/offset
     std::mt19937 rng(99);
-    std::vector<uint8_t> buf(4096 + 7);
+    std::vector<uint8_t> buf(140000 + 7);
     for (auto& b : buf) b = static_cast<uint8_t>(rng());
     for (size_t off : {0u, 1u, 3u, 7u}) {
-        for (size_t len : {0u, 1u, 7u, 8u, 9u, 63u, 64u, 1000u, 4096u}) {
+        for (size_t len : {0u, 1u, 7u, 8u, 9u, 63u, 64u, 1000u, 3071u, 3072u, 3079u, 4096u, 9999u, 131056u, 139993u}) {
             uint32_t ref = ~bitdb::detail::crc32c_sw(~0u, buf.data() + off, len);
             ASSERT_TRUE(crc32c(buf.data() + off, len) == ref, "CRC32C hardware/software mismatch");
         }
