@@ -206,7 +206,7 @@
   // ── 3. SVG Chart Renderers ──
   function renderScalingCharts() {
     const data = EDA.scaling;
-    const W = 440, H = 225, padL = 42, padR = 38, padT = 16, padB = 34;
+    const W = 440, H = 232, padL = 46, padR = 38, padT = 18, padB = 34;
     const pw = W - padL - padR, ph = H - padT - padB;
 
     // Chart 1A: Latency (left Y: 20..45) & QPS (right Y: 20..38)

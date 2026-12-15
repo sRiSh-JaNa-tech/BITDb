@@ -124,16 +124,19 @@ h1 {
 .facts > div > span { display: block; font-size: 12.5px; color: var(--ink-2); }
 
 /* ── Sections ── */
-section { padding: 76px 0; }
+section { padding: 80px 0; }
+section.wrap { padding: 80px 28px; }
+section[id] { scroll-margin-top: 64px; }
+.hero.wrap { padding-top: 84px; padding-bottom: 76px; }
 .band { background: var(--band); border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
-h2 { font-family: var(--serif); font-size: 34px; letter-spacing: -0.01em; }
-.section-lede { color: var(--ink-2); margin: 10px 0 32px; max-width: 66ch; }
+h2 { font-family: var(--serif); font-size: 34px; line-height: 1.15; letter-spacing: -0.01em; }
+.section-lede { color: var(--ink-2); margin: 12px 0 32px; max-width: 66ch; }
 .section-lede a { color: var(--ink); }
 .section-header-row {
   display: flex; align-items: flex-end; justify-content: space-between;
-  gap: 20px; flex-wrap: wrap; margin-bottom: 22px;
+  gap: 20px; flex-wrap: wrap; margin-bottom: 28px;
 }
-.section-header-row .section-lede { margin-bottom: 0; }
+.section-header-row .section-lede { margin: 12px 0 0; }
 
 /* ── Query Ticker ── */
 .query-ticker {
@@ -141,8 +144,8 @@ h2 { font-family: var(--serif); font-size: 34px; letter-spacing: -0.01em; }
   background: var(--paper-elev);
   border: 1px solid var(--rule);
   border-left: 3px solid var(--accent);
-  padding: 10px 14px;
-  margin-bottom: 16px;
+  padding: 12px 16px;
+  margin-bottom: 20px;
   font-size: 13.5px;
   transition: border-color 0.2s ease;
 }
@@ -156,10 +159,10 @@ h2 { font-family: var(--serif); font-size: 34px; letter-spacing: -0.01em; }
 
 /* ── Interactive Architecture Diagram ── */
 .diagram {
-  margin: 0 0 38px;
+  margin: 0 0 42px;
   background: var(--paper);
   border: 1px solid var(--rule);
-  padding: 22px;
+  padding: 24px;
 }
 .diagram svg { width: 100%; height: auto; display: block; }
 .diagram .box { fill: var(--paper-elev); stroke: var(--ink); stroke-width: 1.25; transition: stroke 0.22s ease, fill 0.22s ease, stroke-width 0.22s ease; }
@@ -252,10 +255,10 @@ h2 { font-family: var(--serif); font-size: 34px; letter-spacing: -0.01em; }
 
 /* Interactive 128 KB Columnar Extent Layout (CEL) Strip */
 .cel-box {
-  margin-top: 34px;
+  margin-top: 38px;
   background: var(--paper);
   border: 1px solid var(--rule);
-  padding: 18px 20px;
+  padding: 22px 24px;
 }
 .cel-head {
   display: flex; justify-content: space-between; align-items: baseline;
@@ -298,16 +301,16 @@ h2 { font-family: var(--serif); font-size: 34px; letter-spacing: -0.01em; }
 
 /* ── Live EDA Interactive Suite ── */
 .eda-tabs {
-  display: flex; gap: 8px; flex-wrap: wrap;
+  display: flex; gap: 10px; flex-wrap: wrap;
   border-bottom: 1px solid var(--rule);
-  padding-bottom: 12px;
-  margin-bottom: 24px;
+  padding-bottom: 16px;
+  margin-bottom: 28px;
 }
 .eda-tab {
   font-family: var(--mono); font-size: 12.5px;
-  background: transparent; color: var(--ink-2);
+  background: var(--paper-elev); color: var(--ink-2);
   border: 1px solid var(--rule); border-radius: 3px;
-  padding: 7px 13px; cursor: pointer;
+  padding: 8px 14px; cursor: pointer;
   transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
 .eda-tab:hover { border-color: var(--ink); color: var(--ink); }
@@ -323,24 +326,24 @@ h2 { font-family: var(--serif); font-size: 34px; letter-spacing: -0.01em; }
 }
 
 .chart-grid-2 {
-  display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px;
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px;
 }
 .chart-card {
   background: var(--paper-elev);
   border: 1px solid var(--rule);
-  padding: 18px 20px 16px;
+  padding: 22px 24px 20px;
   display: flex; flex-direction: column;
 }
 .chart-card-head {
-  display: flex; justify-content: space-between; align-items: flex-start;
-  gap: 12px; margin-bottom: 14px; flex-wrap: wrap;
+  display: flex; flex-direction: column; align-items: flex-start;
+  gap: 10px; margin-bottom: 18px;
 }
-.chart-card-head h3 { font-size: 15.5px; font-weight: 600; color: var(--ink); }
-.chart-card-head p { margin: 2px 0 0; font-size: 12.5px; color: var(--ink-3); }
+.chart-card-head h3 { font-size: 16px; font-weight: 600; color: var(--ink); line-height: 1.3; }
+.chart-card-head p { margin: 4px 0 0; font-size: 13px; color: var(--ink-3); line-height: 1.45; }
 
 .chart-legend {
-  display: flex; gap: 12px; align-items: center;
-  font-family: var(--mono); font-size: 11px; color: var(--ink-2);
+  display: flex; gap: 16px; align-items: center; flex-wrap: wrap;
+  font-family: var(--mono); font-size: 11.5px; color: var(--ink-2);
 }
 .swatch {
   display: inline-block; width: 9px; height: 9px; border-radius: 2px;
@@ -417,18 +420,19 @@ h2 { font-family: var(--serif); font-size: 34px; letter-spacing: -0.01em; }
 
 /* KPI strip under each EDA panel */
 .eda-kpi-strip {
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px;
-  margin-top: 18px;
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px;
+  margin-top: 24px;
 }
 .eda-kpi-strip > div {
   background: var(--band);
   border: 1px solid var(--rule);
-  padding: 12px 14px;
+  padding: 16px 18px;
 }
 .eda-kpi-strip strong {
-  display: block; font-family: var(--mono); font-size: 16px; font-weight: 500; color: var(--ink);
+  display: block; font-family: var(--mono); font-size: 16.5px; font-weight: 500;
+  color: var(--ink); margin-bottom: 4px;
 }
-.eda-kpi-strip span { font-size: 12.5px; color: var(--ink-2); }
+.eda-kpi-strip span { font-size: 12.5px; color: var(--ink-2); line-height: 1.4; display: block; }
 
 /* Floating Tooltip */
 .chart-tooltip {
@@ -518,7 +522,7 @@ pre .c { color: var(--ink-3); }
 
 /* ── Footer ── */
 .footer-band { border-bottom: 0; }
-.footer { padding: 34px 28px 50px; font-size: 14px; color: var(--ink-3); }
+.footer.wrap { padding: 36px 28px 50px; font-size: 14px; color: var(--ink-3); }
 .footer p { margin: 0; }
 .footer a { color: var(--ink-2); }
 
@@ -537,9 +541,11 @@ a:focus-visible, button:focus-visible, .steps li:focus-visible { outline: 2px so
 
 @media (max-width: 580px) {
   .wrap { padding: 0 20px; }
+  section { padding: 56px 0; }
+  section.wrap { padding: 56px 20px; }
+  .hero.wrap { padding-top: 56px; padding-bottom: 56px; }
   .topbar nav { gap: 14px; }
   .topbar nav a:nth-child(1), .topbar nav a:nth-child(4) { display: none; }
-  .hero { padding-top: 54px; }
   .lede { font-size: 16.5px; }
   .facts { grid-template-columns: 1fr; }
   .facts > div + div { border-left: 0; padding-left: 0; border-top: 1px solid var(--rule); margin-top: 14px; }
@@ -549,7 +555,6 @@ a:focus-visible, button:focus-visible, .steps li:focus-visible { outline: 2px so
   .donut-layout { grid-template-columns: 1fr; justify-items: center; }
   .spec th { width: auto; display: block; padding-bottom: 2px; }
   .spec td { display: block; padding-top: 0; }
-  section { padding: 54px 0; }
   .diagram { padding: 12px; overflow-x: auto; }
   .diagram svg { min-width: 640px; }
 }
