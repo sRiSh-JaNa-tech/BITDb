@@ -109,8 +109,19 @@ h1 {
 .facts > div { padding: 18px 18px 0 0; }
 .facts > div + div { padding-left: 18px; border-left: 1px solid var(--rule); }
 .facts dt { font-size: 12.5px; color: var(--ink-3); }
-.facts dd { margin: 4px 0 2px; font-family: var(--serif); font-size: 32px; line-height: 1.15; }
-.facts span { font-size: 12.5px; color: var(--ink-2); }
+.facts dd {
+  margin: 4px 0 2px;
+  font-family: var(--serif);
+  font-size: 34px;
+  line-height: 1.15;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.facts dd .countup {
+  font: inherit;
+  color: inherit;
+}
+.facts > div > span { display: block; font-size: 12.5px; color: var(--ink-2); }
 
 /* ── Sections ── */
 section { padding: 76px 0; }
@@ -177,38 +188,113 @@ h2 { font-family: var(--serif); font-size: 34px; letter-spacing: -0.01em; }
 .diagram .packet-accent { fill: var(--accent); }
 .diagram .packet-green { fill: var(--sage); }
 
-/* Stage highlight states */
+/* Stage highlight states (6-stage ER2 pipeline) */
 .diagram[data-stage="1"] [data-stage-el="1"] .box,
 .diagram[data-stage="2"] [data-stage-el="2"] .box,
-.diagram[data-stage="4"] [data-stage-el="4"] .box {
+.diagram[data-stage="3"] [data-stage-el="3"] .box,
+.diagram[data-stage="4"] [data-stage-el="4"] .box,
+.diagram[data-stage="5"] [data-stage-el="5"] .box,
+.diagram[data-stage="6"] [data-stage-el="6"] .box {
   stroke: var(--accent);
   stroke-width: 2.2;
   fill: #fff8f4;
 }
-.diagram[data-stage="3"] .extents rect.hit {
-  filter: drop-shadow(0 0 4px rgba(176, 83, 42, 0.55));
+.diagram[data-stage="4"] .extents rect.hit {
+  filter: drop-shadow(0 0 5px rgba(176, 83, 42, 0.55));
+}
+.diagram .box-pruned {
+  fill: var(--band);
+  stroke: var(--ink-3);
+  stroke-dasharray: 4 3;
+}
+.diagram .badge-pill {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-width: 0.9;
+}
+.diagram .badge-txt {
+  font: 500 10px var(--mono);
+  fill: var(--accent);
+  text-anchor: middle;
 }
 
-/* Steps */
+/* 6-Step ER2 Pipeline Grid */
 .steps {
   list-style: none; padding: 0; margin: 0;
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px;
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px 24px;
   counter-reset: step;
 }
 .steps li {
   counter-increment: step;
   border-top: 2px solid var(--rule);
-  padding-top: 14px;
+  padding: 14px 12px 12px 0;
   cursor: pointer;
-  transition: border-color 0.2s ease, opacity 0.2s ease;
+  transition: border-color 0.2s ease, background 0.2s ease;
 }
 .steps li:hover, .steps li.active-step { border-top-color: var(--accent); }
 .steps li::before {
   content: "0" counter(step);
   font-family: var(--mono); font-size: 12px; color: var(--accent);
 }
-.steps h3 { font-size: 15.5px; font-weight: 600; margin: 6px 0 8px; }
-.steps p { margin: 0; font-size: 14px; color: var(--ink-2); }
+.steps h3 { font-size: 15px; font-weight: 600; margin: 5px 0 6px; }
+.steps p { margin: 0; font-size: 13.5px; color: var(--ink-2); line-height: 1.55; }
+.steps .step-math {
+  display: inline-block;
+  margin-top: 8px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--ink);
+  background: var(--paper-elev);
+  border: 1px solid var(--rule);
+  padding: 2px 7px;
+  border-radius: 2px;
+}
+
+/* Interactive 128 KB Columnar Extent Layout (CEL) Strip */
+.cel-box {
+  margin-top: 34px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  padding: 18px 20px;
+}
+.cel-head {
+  display: flex; justify-content: space-between; align-items: baseline;
+  gap: 14px; flex-wrap: wrap; margin-bottom: 12px;
+}
+.cel-head h3 { font-size: 15px; font-weight: 600; }
+.cel-head span { font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+.cel-bar {
+  display: flex; width: 100%; height: 34px;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--band);
+}
+.cel-seg {
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--mono); font-size: 11px; font-weight: 500;
+  color: var(--paper);
+  cursor: pointer;
+  transition: filter 0.16s ease, opacity 0.16s ease;
+  border-right: 1px solid rgba(245, 243, 238, 0.35);
+  white-space: nowrap;
+  overflow: hidden;
+  padding: 0 4px;
+}
+.cel-seg:last-child { border-right: 0; }
+.cel-seg:hover, .cel-seg.active { filter: brightness(1.12); }
+.cel-seg.s-hdr  { flex: 0 0 6%;  background: #4a4843; }
+.cel-seg.s-code { flex: 0 0 18%; background: var(--accent); }
+.cel-seg.s-vec  { flex: 0 0 58%; background: var(--ink); }
+.cel-seg.s-meta { flex: 0 0 13%; background: var(--sage); }
+.cel-seg.s-pad  { flex: 0 0 5%;  background: #9a958b; color: var(--ink); }
+.cel-detail {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--ink-2);
+  display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+}
+.cel-detail code { color: var(--ink); }
 
 /* ── Live EDA Interactive Suite ── */
 .eda-tabs {

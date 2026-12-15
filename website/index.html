@@ -72,17 +72,21 @@
     </dl>
   </section>
 
-  <!-- ── HOW IT WORKS (Interactive Animated Diagram) ── -->
+  <!-- ── HOW IT WORKS (Detailed 6-Stage ER2 Query Pipeline from architecture-4.md) ── -->
   <section id="how" class="band">
     <div class="wrap">
       <div class="section-header-row">
         <div>
-          <h2>How a query runs</h2>
-          <p class="section-lede">Four steps from a 384-dim query vector to exact top-k results. Click any step or replay a real query from the 250-prompt stress test.</p>
+          <h2>How a query works (ER2 Pipeline)</h2>
+          <p class="section-lede">
+            Elastic Radix Extent Routing (ER2) splits search into six deterministic stages —
+            from centroid-centered ITQ probing and zero-I/O Cauchy-Schwarz WAND pruning to two-stage
+            128&nbsp;KB columnar NVMe reads with 100% intra-extent recall.
+          </p>
         </div>
         <div class="sim-controls">
           <button type="button" class="btn btn-solid btn-sm" id="btn-sim-query">
-            <span class="sim-icon" aria-hidden="true">&#9654;</span> Replay real query
+            <span class="sim-icon" aria-hidden="true">&#9654;</span> Replay 6-stage query
           </button>
         </div>
       </div>
@@ -93,124 +97,197 @@
         <span class="ticker-meta" id="ticker-meta">Probes: [126, 62, 54, 110] &middot; Scored: 1,889 / 2,140 &middot; SSD Scan: 7.95 ms</span>
       </div>
 
-      <figure class="diagram" id="arch-diagram" data-stage="0">
-        <svg viewBox="0 0 880 310" role="img" aria-labelledby="dgm-title dgm-desc">
-          <title id="dgm-title">BitDB animated query path</title>
-          <desc id="dgm-desc">A query vector enters RAM, is compared against segment centroids in the bucket directory, probes 4 matching 128 KB blocks on the SSD, and returns exact top-k results.</desc>
+      <figure class="diagram" id="arch-diagram" data-stage="1">
+        <svg viewBox="0 0 920 390" role="img" aria-labelledby="dgm-title dgm-desc">
+          <title id="dgm-title">BitDB ER2 6-stage query execution pipeline</title>
+          <desc id="dgm-desc">Query string is embedded on OpenVINO iGPU, centered and projected to a 32-bit ITQ mask, expanded via 32 KB MIH margin-ranked probing, filtered by Cauchy-Schwarz WAND upper bounds, scanned in two stages across 128 KB columnar NVMe extents using AVX2 Harley-Seal popcount and exact int8 dot products, and finally joined with pdf_text.bin.</desc>
           <defs>
-            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill="#1c1b19"/>
             </marker>
-            <marker id="arr-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <marker id="arr-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill="#b0532a"/>
+            </marker>
+            <marker id="arr-sage" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="#3d6b4f"/>
             </marker>
           </defs>
 
-          <!-- Zone labels -->
-          <text x="20" y="26" class="zone">RAM &middot; 1.30 MB INDEX</text>
-          <line x1="20" y1="180" x2="860" y2="180" class="divider"/>
-          <text x="20" y="206" class="zone">NVMe SSD &middot; 93.5 MB CHUNK STORE (748 &times; 128 KB EXTENTS)</text>
+          <!-- Zone dividers -->
+          <text x="16" y="22" class="zone">IN-RAM ROUTING &amp; BOUNDING &middot; 1.30 MB (0.38 MB DIR + 0.73 MB CHAINS + 32 KB MIH + 0.16 MB CATALOG)</text>
+          <line x1="16" y1="210" x2="904" y2="210" class="divider"/>
+          <text x="16" y="232" class="zone">NVMe SSD &middot; 138.3 MB ON DISK (93.5 MB CHUNK_STORE.BIN + 43.5 MB PDF_TEXT.BIN)</text>
 
-          <!-- Stage 1: Query -->
+          <!-- Stage 1: Hardware Embedding & Centroid Centering -->
           <g class="stage-group" data-stage-el="1">
-            <rect x="20" y="60" width="130" height="64" rx="2" class="box"/>
-            <text x="85" y="88" class="t">Query</text>
-            <text x="85" y="108" class="s">384-dim vector</text>
+            <rect x="16" y="42" width="174" height="74" rx="2" class="box"/>
+            <text x="103" y="64" class="t">1. Embed &amp; Center</text>
+            <text x="103" y="83" class="s">OpenVINO MiniLM-L6</text>
+            <text x="103" y="101" class="s">q' = (q/127) &minus; C (384-d)</text>
           </g>
 
-          <!-- Animated connector 1 -> 2 -->
-          <path id="path-1-2" d="M150,92 L206,92" class="ln flow-line" marker-end="url(#arr)"/>
+          <path d="M190,79 L232,79" class="ln flow-line" marker-end="url(#arr)"/>
 
-          <!-- Stage 2: Route / Compare -->
+          <!-- Stage 2: ITQ Mask + Margin-Ranked MIH -->
           <g class="stage-group" data-stage-el="2">
-            <rect x="210" y="60" width="170" height="64" rx="2" class="box"/>
-            <text x="295" y="88" class="t">Margin / Centroids</text>
-            <text x="295" y="108" class="s">rank 256 segments</text>
-          </g>
-
-          <!-- Animated connector 2 -> 3 -->
-          <path id="path-2-3" d="M380,92 L436,92" class="ln flow-line" marker-end="url(#arr)"/>
-
-          <!-- Stage 3: Directory -->
-          <g class="stage-group" data-stage-el="2">
-            <rect x="440" y="42" width="210" height="100" rx="2" class="box"/>
-            <text x="545" y="66" class="t">Segment directory</text>
+            <rect x="236" y="38" width="212" height="84" rx="2" class="box"/>
+            <text x="342" y="59" class="t">2. ITQ + Margin MIH</text>
+            <text x="342" y="77" class="s">4&times;8-bit tables (32 KB)</text>
             <g class="cells" id="svg-dir-cells">
-              <rect x="458" y="80" width="20" height="14"/><rect x="482" y="80" width="20" height="14" class="hit"/><rect x="506" y="80" width="20" height="14"/><rect x="530" y="80" width="20" height="14"/><rect x="554" y="80" width="20" height="14" class="hit"/><rect x="578" y="80" width="20" height="14"/><rect x="602" y="80" width="20" height="14"/>
-              <rect x="458" y="98" width="20" height="14"/><rect x="482" y="98" width="20" height="14"/><rect x="506" y="98" width="20" height="14"/><rect x="530" y="98" width="20" height="14" class="hit"/><rect x="554" y="98" width="20" height="14"/><rect x="578" y="98" width="20" height="14" class="hit"/><rect x="602" y="98" width="20" height="14"/>
+              <rect x="260" y="88" width="18" height="12"/><rect x="282" y="88" width="18" height="12" class="hit"/><rect x="304" y="88" width="18" height="12"/><rect x="326" y="88" width="18" height="12" class="hit"/><rect x="348" y="88" width="18" height="12"/><rect x="370" y="88" width="18" height="12" class="hit"/><rect x="392" y="88" width="18" height="12" class="hit"/><rect x="414" y="88" width="18" height="12"/>
             </g>
-            <text x="545" y="130" class="s">0.38 MB dir + 0.73 MB chains</text>
+            <text x="342" y="114" class="s">flip lowest |q &middot; P&#770;&#7522;| bits</text>
           </g>
 
-          <!-- Stage 4: Result -->
+          <path d="M448,79 L490,79" class="ln flow-line" marker-end="url(#arr)"/>
+
+          <!-- Stage 3: Cauchy-Schwarz WAND Upper Bounding -->
+          <g class="stage-group" data-stage-el="3">
+            <rect x="494" y="38" width="200" height="84" rx="2" class="box"/>
+            <text x="594" y="59" class="t">3. WAND Upper Bound</text>
+            <text x="594" y="79" class="s">(q &middot; C&#7472;) + ||q|| &middot; R&#7472;</text>
+            <rect x="524" y="90" width="140" height="20" rx="2" class="badge-pill"/>
+            <text x="594" y="103" class="badge-txt">0 SSD I/O if &le; heap.top</text>
+          </g>
+
+          <!-- Pruned branch (zero I/O) -->
+          <path d="M594,122 L594,152" class="ln thin" marker-end="url(#arr)"/>
+          <g class="stage-group" data-stage-el="3">
+            <rect x="514" y="156" width="160" height="36" rx="2" class="box box-pruned"/>
+            <text x="594" y="178" class="s">Pruned safely (0 reads)</text>
+          </g>
+
+          <!-- Continuous q retained in RAM for ADC & Exact Dot -->
+          <path d="M103,116 L103,174 L468,174 L468,286 L494,286" class="ln thin" stroke-dasharray="3 3" marker-end="url(#arr)"/>
+          <text x="114" y="167" class="s left">continuous q retained in RAM for ADC &amp; exact dot_int8</text>
+
+          <!-- Surviving extents path down to SSD Stage 4 -->
+          <path d="M694,79 L714,79 L714,252" class="ln flow-accent" marker-end="url(#arr-accent)"/>
+          <text x="722" y="146" class="s left">surviving</text>
+          <text x="722" y="160" class="s left">extents</text>
+
+          <!-- Stage 4: Two-Stage 128 KB Columnar Extent Read + AVX2 ADC -->
           <g class="stage-group" data-stage-el="4">
-            <rect x="700" y="60" width="160" height="64" rx="2" class="box"/>
-            <text x="780" y="88" class="t">Top-k results</text>
-            <text x="780" y="108" class="s">AVX2 exact score</text>
+            <rect x="16" y="250" width="444" height="122" rx="2" class="box"/>
+            <text x="238" y="272" class="t">4. Two-Stage 128 KB Columnar Read &amp; AVX2 ADC</text>
+            <text x="238" y="290" class="s">Stage 1 (~14 KB): Header + 283&times;48B Codes &rarr; Harley-Seal vpshufb (&lt;2.5 &mu;s)</text>
+            <g class="extents" id="svg-ssd-extents">
+              <rect x="34" y="302" width="46" height="30" rx="2"/>
+              <rect x="86" y="302" width="46" height="30" rx="2" class="hit"/>
+              <rect x="138" y="302" width="46" height="30" rx="2"/>
+              <rect x="190" y="302" width="46" height="30" rx="2" class="hit"/>
+              <rect x="242" y="302" width="46" height="30" rx="2"/>
+              <rect x="294" y="302" width="46" height="30" rx="2" class="hit"/>
+              <rect x="346" y="302" width="46" height="30" rx="2" class="hit"/>
+              <rect x="398" y="302" width="46" height="30" rx="2"/>
+            </g>
+            <text x="238" y="354" class="s">Dynamic Crossover: count &gt; 40 &rarr; 1 bulk 116 KB read | count &le; 40 &rarr; targeted seeks</text>
           </g>
 
-          <!-- SSD Extents -->
-          <g class="extents stage-group" data-stage-el="3" id="svg-ssd-extents">
-            <rect x="100" y="228" width="64" height="46" rx="2"/>
-            <rect x="174" y="228" width="64" height="46" rx="2"/>
-            <rect x="248" y="228" width="64" height="46" rx="2"/>
-            <rect x="322" y="228" width="64" height="46" rx="2" class="hit"/>
-            <rect x="396" y="228" width="64" height="46" rx="2"/>
-            <rect x="470" y="228" width="64" height="46" rx="2" class="hit"/>
-            <rect x="544" y="228" width="64" height="46" rx="2"/>
-            <rect x="618" y="228" width="64" height="46" rx="2" class="hit"/>
-            <rect x="692" y="228" width="64" height="46" rx="2" class="hit"/>
-            <rect x="766" y="228" width="64" height="46" rx="2"/>
+          <!-- Connector from surviving extents into Stage 4 & Stage 5 -->
+          <path d="M714,252 L464,252" class="ln flow-accent" marker-end="url(#arr-accent)"/>
+
+          <!-- Stage 5: Exact int8 SIMD Dot Product & Top-K Min-Heap -->
+          <g class="stage-group" data-stage-el="5">
+            <rect x="498" y="258" width="212" height="114" rx="2" class="box"/>
+            <text x="604" y="282" class="t">5. Exact int8 SIMD</text>
+            <text x="604" y="302" class="s">dot_int8(q, v) on all active</text>
+            <text x="604" y="319" class="s">100% intra-extent recall</text>
+            <rect x="526" y="332" width="156" height="22" rx="2" class="badge-pill"/>
+            <text x="604" y="346" class="badge-txt">Top-K Bounded Min-Heap</text>
           </g>
-          <text x="100" y="294" class="s left">Only 4 probed segments read sequentially (~1.5 MB bulk I/O); 98.68% of corpus untouched</text>
 
-          <!-- Animated pointers down to SSD -->
-          <path id="path-d1" d="M492,142 L492,166 L354,166 L354,224" class="ln thin flow-accent" marker-end="url(#arr-accent)"/>
-          <path id="path-d2" d="M540,142 L540,160 L502,160 L502,224" class="ln thin flow-accent" marker-end="url(#arr-accent)"/>
-          <path id="path-d3" d="M564,142 L564,154 L650,154 L650,224" class="ln thin flow-accent" marker-end="url(#arr-accent)"/>
-          <path id="path-d4" d="M588,142 L588,148 L724,148 L724,224" class="ln thin flow-accent" marker-end="url(#arr-accent)"/>
+          <path d="M460,315 L494,315" class="ln flow-accent" marker-end="url(#arr-accent)"/>
 
-          <!-- Animated return path up to Top-k -->
-          <path id="path-up" d="M780,228 L780,128" class="ln dashed flow-up" marker-end="url(#arr-accent)"/>
-          <text x="790" y="198" class="s left">2.88 ms scan</text>
+          <!-- Stage 6: Sparse pdf_text.bin Fetch -> Ranked Results -->
+          <path d="M710,315 L746,315" class="ln flow-up" marker-end="url(#arr-sage)"/>
+          <g class="stage-group" data-stage-el="6">
+            <rect x="750" y="258" width="154" height="114" rx="2" class="box"/>
+            <text x="827" y="282" class="t">6. Passage Fetch</text>
+            <text x="827" y="302" class="s">sparse seek in</text>
+            <text x="827" y="319" class="s">pdf_text.bin</text>
+            <text x="827" y="343" class="s" style="fill:#3d6b4f;font-weight:500;">0.11 ms &rarr; Top-K</text>
+          </g>
+
+          <!-- Top-right return path up to RAG Output -->
+          <path d="M827,258 L827,124" class="ln dashed flow-up" marker-end="url(#arr-accent)"/>
+          <g class="stage-group" data-stage-el="6">
+            <rect x="744" y="42" width="160" height="78" rx="2" class="box"/>
+            <text x="824" y="68" class="t">Ranked Context</text>
+            <text x="824" y="88" class="s">exact scores + doc</text>
+            <text x="824" y="105" class="s">&amp; page citations</text>
+          </g>
 
           <!-- Animated travelling packets -->
-          <circle r="4" class="packet" id="pkt-1">
-            <animateMotion dur="2.6s" repeatCount="indefinite" path="M150,92 L206,92" />
+          <circle r="3.8" class="packet">
+            <animateMotion dur="2.2s" repeatCount="indefinite" path="M190,79 L232,79" />
           </circle>
-          <circle r="4" class="packet" id="pkt-2">
-            <animateMotion dur="2.6s" begin="0.5s" repeatCount="indefinite" path="M380,92 L436,92" />
+          <circle r="3.8" class="packet">
+            <animateMotion dur="2.2s" begin="0.4s" repeatCount="indefinite" path="M448,79 L490,79" />
           </circle>
-          <circle r="3.5" class="packet packet-accent">
-            <animateMotion dur="2.8s" begin="0.9s" repeatCount="indefinite" path="M492,142 L492,166 L354,166 L354,224" />
+          <circle r="3.8" class="packet packet-accent">
+            <animateMotion dur="2.8s" begin="0.8s" repeatCount="indefinite" path="M694,79 L714,79 L714,252 L464,252" />
           </circle>
-          <circle r="3.5" class="packet packet-accent">
-            <animateMotion dur="2.8s" begin="1.2s" repeatCount="indefinite" path="M564,142 L564,154 L650,154 L650,224" />
+          <circle r="3.8" class="packet packet-accent">
+            <animateMotion dur="2.0s" begin="1.4s" repeatCount="indefinite" path="M460,315 L494,315" />
           </circle>
-          <circle r="4" class="packet packet-green">
-            <animateMotion dur="2.4s" begin="1.6s" repeatCount="indefinite" path="M780,228 L780,128" />
+          <circle r="3.8" class="packet packet-green">
+            <animateMotion dur="2.4s" begin="1.8s" repeatCount="indefinite" path="M827,258 L827,124" />
           </circle>
         </svg>
       </figure>
 
       <ol class="steps" id="arch-steps">
         <li tabindex="0" data-step="1" class="active-step">
-          <h3>Embed &amp; quantize query</h3>
-          <p>The incoming text query is encoded into a 384-dim vector via OpenVINO iGPU and prepared for int8 SIMD dot products.</p>
+          <h3>Embed &amp; Centroid Center</h3>
+          <p>Encodes the query on OpenVINO iGPU / MiniLM-L6, subtracts the global corpus centroid <code>C</code> to remove embedding cone anisotropy, and retains continuous <code>q</code> in RAM.</p>
+          <span class="step-math">q' = (q / 127.0) &minus; C</span>
         </li>
         <li tabindex="0" data-step="2">
-          <h3>Rank 256 segments in RAM</h3>
-          <p>The 1.30&nbsp;MB in-memory directory evaluates routing margins and Cauchy-Schwarz bounds to pick the top 4 candidate segments.</p>
+          <h3>32-bit ITQ &amp; Margin MIH</h3>
+          <p>Splits the 32-bit PCA+ITQ signature into four 8-bit substrings (32&nbsp;KB <code>mih_table.bin</code>) and flips the lowest-margin boundary bits first to probe metric neighbors.</p>
+          <span class="step-math">m&#7522; = |q &middot; P&#770;&#7522;| &middot; d &le; 3 guarantee</span>
         </li>
         <li tabindex="0" data-step="3">
-          <h3>Bulk-read 128&nbsp;KB blocks</h3>
-          <p>Only the probed extents are read sequentially from <code>chunk_store.bin</code> (93.5&nbsp;MB on NVMe), pruning 98.68% of the corpus.</p>
+          <h3>Cauchy-Schwarz WAND</h3>
+          <p>Evaluates each extent's stored centroid <code>C&#7472;</code> and max radius <code>R&#7472;</code> against <code>minHeap.top()</code>. Provably unreachable extents are skipped with zero SSD I/O.</p>
+          <span class="step-math">(q &middot; C&#7472;) + ||q||&middot;R&#7472; &le; top</span>
         </li>
         <li tabindex="0" data-step="4">
-          <h3>Score &amp; fetch passages</h3>
-          <p>AVX2 kernels score ~2,300 surviving candidates in 2.88&nbsp;ms, then fetch winning passages from <code>pdf_text.bin</code> in 0.11&nbsp;ms.</p>
+          <h3>Two-Stage Columnar Read</h3>
+          <p>Reads the ~14&nbsp;KB header + binary codes first, sweeps via AVX2 Harley-Seal <code>vpshufb</code> (&lt;2.5&nbsp;&mu;s/1k codes) to ADC-order candidates, then switches dynamically between 116&nbsp;KB bulk read (&gt;40 recs) or scattered seeks.</p>
+          <span class="step-math">128 KB NVMe page aligned</span>
+        </li>
+        <li tabindex="0" data-step="5">
+          <h3>Exact int8 SIMD Scoring</h3>
+          <p>No heuristic drop quotas: ADC only orders evaluation to raise the WAND threshold quickly. Every active record in surviving extents gets exact <code>dot_int8</code> scoring for 100% intra-extent recall.</p>
+          <span class="step-math">0 false dismissals</span>
+        </li>
+        <li tabindex="0" data-step="6">
+          <h3>Sparse Passage Fetch</h3>
+          <p>Only the winning top-k records perform direct byte-offset seeks <code>(text_offset, text_length)</code> into <code>pdf_text.bin</code>, returning ranked passages and citations in 0.11&nbsp;ms.</p>
+          <span class="step-math">0.11 ms &middot; pdf_text.bin</span>
         </li>
       </ol>
+
+      <!-- Interactive 128 KB Columnar Extent Layout (CEL) Byte Map -->
+      <div class="cel-box" id="cel-box">
+        <div class="cel-head">
+          <h3>Inside a 128 KB Physical NVMe Extent (Columnar Extent Layout)</h3>
+          <span>512 B + 13,584 B + 108,672 B + 7,924 B + 380 B = 131,072 Bytes exact</span>
+        </div>
+        <div class="cel-bar" role="group" aria-label="128 KB extent byte sections">
+          <div class="cel-seg s-hdr active" tabindex="0" data-cel="hdr">512 B</div>
+          <div class="cel-seg s-code" tabindex="0" data-cel="code">13,584 B Codes</div>
+          <div class="cel-seg s-vec" tabindex="0" data-cel="vec">108,672 B int8 Embeddings (283 &times; 384 B)</div>
+          <div class="cel-seg s-meta" tabindex="0" data-cel="meta">7,924 B Meta</div>
+          <div class="cel-seg s-pad" tabindex="0" data-cel="pad">380 B</div>
+        </div>
+        <div class="cel-detail" id="cel-detail">
+          <span><strong>Section 1 &middot; Extent Header (512 B):</strong> Extent ID, active record count (max 283), overflow chain pointer, and reserved alignment bytes.</span>
+          <code>Stage 1 Read (~14 KB)</code>
+        </div>
+      </div>
     </div>
   </section>
 

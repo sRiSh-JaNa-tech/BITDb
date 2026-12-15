@@ -171,15 +171,37 @@
       setStage(st);
       simTimer = setInterval(function () {
         st++;
-        if (st > 4) {
+        if (st > 6) {
           clearInterval(simTimer);
           simTimer = null;
           return;
         }
         setStage(st);
-      }, 650);
+      }, 680);
     });
   }
+
+  // ── 2b. Interactive 128 KB Columnar Extent Layout (CEL) Inspector ──
+  const CEL_INFO = {
+    hdr:  { desc: "<strong>Section 1 · Extent Header (512 B):</strong> Extent ID, active record count (max 283), overflow chain pointer, and reserved alignment bytes.", badge: "Stage 1 Read (~14 KB)" },
+    code: { desc: "<strong>Section 2 · 384-bit Binary Codes (13,584 B = 283 × 48 B):</strong> Linear cache-friendly block swept at 30+ GB/s by AVX2 Harley-Seal vpshufb popcount &amp; ADC pre-sort.", badge: "Stage 1 Read (~14 KB)" },
+    vec:  { desc: "<strong>Section 3 · int8 Payload Embeddings (108,672 B = 283 × 384 B):</strong> Full-precision int8 vectors read via 1 sequential bulk read (&gt;40 recs) or targeted seeks (&le;40 recs).", badge: "Stage 2 Read (116 KB / Scatter)" },
+    meta: { desc: "<strong>Section 4 · Metadata &amp; Text Offsets (7,924 B = 283 × 28 B):</strong> DocID, PageNum, ChunkIdx, TextOffset, and TextLength pointing into pdf_text.bin.", badge: "Stage 2 Read (Zero String I/O)" },
+    pad:  { desc: "<strong>Section 5 · Page Alignment Padding (380 B):</strong> Pads every ExtentBlock to exactly 131,072 bytes (128 KB) to align cleanly with physical NVMe flash pages.", badge: "128 KB NVMe Alignment" }
+  };
+  const celDetail = document.getElementById("cel-detail");
+  const celSegs = document.querySelectorAll(".cel-seg");
+  function setCel(key) {
+    const info = CEL_INFO[key];
+    if (!info || !celDetail) return;
+    celSegs.forEach(function (el) { el.classList.toggle("active", el.dataset.cel === key); });
+    celDetail.innerHTML = "<span>" + info.desc + "</span><code>" + info.badge + "</code>";
+  }
+  celSegs.forEach(function (el) {
+    el.addEventListener("mouseenter", function () { setCel(el.dataset.cel); });
+    el.addEventListener("click", function () { setCel(el.dataset.cel); });
+    el.addEventListener("focus", function () { setCel(el.dataset.cel); });
+  });
 
   // ── 3. SVG Chart Renderers ──
   function renderScalingCharts() {
