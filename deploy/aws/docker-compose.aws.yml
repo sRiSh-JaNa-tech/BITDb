@@ -29,7 +29,7 @@ services:
       BITDB_DOMAIN: "${BITDB_DOMAIN}"
     command: >
       caddy reverse-proxy
-      --from $${BITDB_DOMAIN}
+      --from ${BITDB_DOMAIN}
       --to bitdb:8000
     volumes:
       - caddy_data:/data
