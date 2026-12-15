@@ -872,17 +872,7 @@
     });
   });
 
-  // ── 7. AWS Instance Tier Cards ──
-  document.querySelectorAll(".aws-card").forEach(function (card) {
-    function selectCard() {
-      document.querySelectorAll(".aws-card").forEach(function (c) { c.classList.remove("active"); });
-      card.classList.add("active");
-    }
-    card.addEventListener("click", selectCard);
-    card.addEventListener("focus", selectCard);
-  });
-
-  // ── 8. Init on load ──
+  // ── 7. Init on load ──
   animateCountUps();
   renderSampleQuery(0);
   activateTab("scaling");

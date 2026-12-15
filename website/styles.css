@@ -815,46 +815,6 @@ a:focus-visible, button:focus-visible, .steps li:focus-visible { outline: 2px so
   .bot-tel-strip { grid-template-columns: repeat(2, 1fr); }
 }
 
-/* ── AWS Instance Architecture (#aws) ── */
-.aws-diagram { margin-bottom: 28px; }
-.aws-tier-grid {
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px;
-}
-.aws-card {
-  background: var(--paper-elev);
-  border: 1px solid var(--rule);
-  padding: 20px;
-  cursor: pointer;
-  transition: border-color 0.18s ease, transform 0.15s ease;
-}
-.aws-card:hover { border-color: var(--ink); }
-.aws-card.recommended, .aws-card.active {
-  border-color: var(--accent);
-  border-width: 1.5px;
-}
-.aws-card-top {
-  display: flex; justify-content: space-between; align-items: center;
-  gap: 8px; margin-bottom: 10px;
-}
-.aws-tag {
-  font-family: var(--mono); font-size: 11px; color: var(--ink-2);
-  background: var(--band); border: 1px solid var(--rule);
-  padding: 2px 7px; border-radius: 2px;
-}
-.aws-tag.tag-rec { background: var(--accent); color: var(--paper); border-color: var(--accent); }
-.aws-price { font-family: var(--mono); font-size: 13px; font-weight: 500; color: var(--ink); }
-.aws-card h3 { font-size: 17px; font-weight: 600; margin-bottom: 6px; }
-.aws-card h3 small { font-weight: 400; font-size: 13px; color: var(--ink-3); }
-.aws-spec-line { font-family: var(--mono); font-size: 12px; color: var(--accent); margin: 0 0 10px; }
-.aws-desc { font-size: 13.5px; color: var(--ink-2); margin: 0 0 14px; line-height: 1.55; }
-.aws-ram-bar {
-  display: flex; height: 7px; border-radius: 2px; overflow: hidden; margin-bottom: 6px;
-}
-.aws-ram-note { display: block; font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
-.aws-code { margin-top: 26px; }
-
 @media (max-width: 860px) {
-  .pg-output-grid { grid-template-columns: 1fr; }
   .pg-aws-grid { grid-template-columns: 1fr; }
-  .aws-tier-grid { grid-template-columns: 1fr; }
 }
