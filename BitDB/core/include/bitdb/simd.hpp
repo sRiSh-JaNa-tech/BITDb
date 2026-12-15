@@ -22,6 +22,12 @@
 #include <immintrin.h>
 #endif
 
+#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(__i386__))
+#define BITDB_X86_TARGET(features) __attribute__((target(features)))
+#else
+#define BITDB_X86_TARGET(features)
+#endif
+
 namespace bitdb {
 namespace simd {
 
@@ -53,9 +59,7 @@ inline float dot_f32_scalar(const float* a, const float* b, uint32_t dims) {
     return sum;
 }
 
-#if defined(__GNUC__) || defined(__clang__)
-__attribute__((target("avx2,fma")))
-#endif
+BITDB_X86_TARGET("avx2,fma")
 inline float dot_f32_avx2(const float* a, const float* b, uint32_t dims) {
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
     __m256 acc = _mm256_setzero_ps();
@@ -100,9 +104,7 @@ inline float l2_sq_f32_scalar(const float* a, const float* b, uint32_t dims) {
     return sum;
 }
 
-#if defined(__GNUC__) || defined(__clang__)
-__attribute__((target("avx2,fma")))
-#endif
+BITDB_X86_TARGET("avx2,fma")
 inline float l2_sq_f32_avx2(const float* a, const float* b, uint32_t dims) {
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
     __m256 acc = _mm256_setzero_ps();
@@ -162,9 +164,7 @@ inline int32_t dot_i8_scalar(const int8_t* a, const int8_t* b, uint32_t dims) {
     return score;
 }
 
-#if defined(__GNUC__) || defined(__clang__)
-__attribute__((target("avx2,ssse3")))
-#endif
+BITDB_X86_TARGET("avx2,ssse3")
 inline int32_t dot_i8_avx2(const int8_t* a, const int8_t* b, uint32_t dims) {
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
     __m256i acc = _mm256_setzero_si256();
@@ -261,9 +261,7 @@ inline uint32_t hamming_scalar(const uint8_t* a, const uint8_t* b, uint32_t nbyt
     return total;
 }
 
-#if defined(__GNUC__) || defined(__clang__)
-__attribute__((target("avx2,ssse3")))
-#endif
+BITDB_X86_TARGET("avx2,ssse3")
 inline uint32_t hamming_avx2(const uint8_t* a, const uint8_t* b, uint32_t nbytes) {
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
     const __m256i lookup = _mm256_setr_epi8(

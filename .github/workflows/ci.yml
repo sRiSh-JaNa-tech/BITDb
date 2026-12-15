@@ -40,3 +40,37 @@ jobs:
         env:
           BITDB_LIB_PATH: ${{ github.workspace }}/BitDB/build/libbitdb.so
         run: python -m pytest -v tests/
+
+  macos-build-and-test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Build libbitdb and core test suites (Apple Silicon, portable SIMD path)
+        working-directory: BitDB
+        run: |
+          mkdir -p build
+          clang++ -std=c++17 -O2 -Wall -fPIC -shared -Icore/include -Icore/src core/src/c_api.cpp -o build/libbitdb.dylib
+          clang++ -std=c++17 -O2 -Wall -Icore/include core/tests/phase1_core_tests.cpp -o build/phase1_core_tests
+          clang++ -std=c++17 -O2 -Wall -Icore/include -Icore/src core/tests/phase2_engine_tests.cpp -Lbuild -lbitdb -Wl,-rpath,@loader_path -o build/phase2_engine_tests
+
+      - name: Run C++ Core & Storage Engine Tests
+        working-directory: BitDB
+        run: |
+          ./build/phase1_core_tests
+          ./build/phase2_engine_tests
+
+      - name: Install Python SDK & Server dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[server,ingest,dev]"
+
+      - name: Run Python SDK, HTTP Server & Cloud Tests
+        env:
+          BITDB_LIB_PATH: ${{ github.workspace }}/BitDB/build/libbitdb.dylib
+        run: python -m pytest -v tests/
