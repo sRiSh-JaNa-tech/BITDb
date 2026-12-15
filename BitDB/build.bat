@@ -262,10 +262,29 @@ if %ERRORLEVEL% neq 0 (
     exit /b 1
 )
 
-echo [7/7] Compiling test_suite.exe...
+echo [7/9] Compiling test_suite.exe...
 %CXX% %FLAGS_TEST% src\test_suite.cpp -o build\test_suite.exe
 if %ERRORLEVEL% neq 0 (
     echo [!] FAILED to compile test_suite.exe
+    exit /b 1
+)
+
+echo [8/9] Compiling libbitdb.dll (Pure C++ Core Shared Library)...
+%CXX% %FLAGS_TEST% -shared -I"core\include" -I"core\src" core\src\c_api.cpp -o build\libbitdb.dll -Wl,--out-implib,build\libbitdb.dll.a
+if %ERRORLEVEL% neq 0 (
+    echo [!] FAILED to compile libbitdb.dll
+    exit /b 1
+)
+
+echo [9/9] Compiling phase1_core_tests.exe and phase2_engine_tests.exe...
+%CXX% %FLAGS_TEST% -I"core\include" core\tests\phase1_core_tests.cpp -o build\phase1_core_tests.exe
+if %ERRORLEVEL% neq 0 (
+    echo [!] FAILED to compile phase1_core_tests.exe
+    exit /b 1
+)
+%CXX% %FLAGS_TEST% -I"core\include" -I"core\src" core\tests\phase2_engine_tests.cpp -L"build" -lbitdb -o build\phase2_engine_tests.exe
+if %ERRORLEVEL% neq 0 (
+    echo [!] FAILED to compile phase2_engine_tests.exe
     exit /b 1
 )
 goto :success

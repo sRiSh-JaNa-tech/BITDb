@@ -11,7 +11,7 @@ build_cmake*/
 # Python Cache & Virtual Environments
 __pycache__/
 *.py[cod]
-bitdb/
+/bitdb/
 .venv/
 venv/
 

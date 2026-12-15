@@ -17,13 +17,10 @@ option(ENABLE_AVX2 "Enable AVX2 SIMD acceleration for primary targets" ON)
 option(BUILD_PORTABLE_TARGETS "Build separate portable (scalar fallback) targets alongside AVX2 targets" ON)
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Python 3 Discovery
-# ─────────────────────────────────────────────────────────────────────────────
-find_package(Python3 COMPONENTS Interpreter Development REQUIRED)
-
-# ─────────────────────────────────────────────────────────────────────────────
 # Compiler Flag Definitions (GCC, Clang, MSVC)
 # ─────────────────────────────────────────────────────────────────────────────
+find_package(Threads REQUIRED)
+
 if(MSVC)
     set(BITDB_BASE_FLAGS /std:c++17 /O2 /W3 /EHsc)
     set(BITDB_AVX2_FLAGS /arch:AVX2)
@@ -39,6 +36,42 @@ else()
     set(BITDB_PRIMARY_FLAGS ${BITDB_BASE_FLAGS})
     set(AVX2_STATUS_MSG "DISABLED (Scalar Fallback)")
 endif()
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Pure C++17 Production Core Shared Library (libbitdb — Zero Python Dependency)
+# ─────────────────────────────────────────────────────────────────────────────
+add_library(bitdb SHARED
+    core/src/c_api.cpp
+)
+target_include_directories(bitdb PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/include"
+    PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/src"
+)
+target_link_libraries(bitdb PRIVATE Threads::Threads)
+target_compile_options(bitdb PRIVATE ${BITDB_PRIMARY_FLAGS})
+set_target_properties(bitdb PROPERTIES
+    OUTPUT_NAME "bitdb"
+    PREFIX "lib"
+)
+
+add_executable(phase1_core_tests core/tests/phase1_core_tests.cpp)
+target_include_directories(phase1_core_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/core/include")
+target_compile_options(phase1_core_tests PRIVATE ${BITDB_PRIMARY_FLAGS})
+
+add_executable(phase2_engine_tests core/tests/phase2_engine_tests.cpp)
+target_include_directories(phase2_engine_tests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/src"
+)
+target_link_libraries(phase2_engine_tests PRIVATE bitdb Threads::Threads)
+target_compile_options(phase2_engine_tests PRIVATE ${BITDB_PRIMARY_FLAGS})
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Python 3 Discovery (Optional — required only for legacy PDF CLI targets)
+# ─────────────────────────────────────────────────────────────────────────────
+find_package(Python3 COMPONENTS Interpreter Development QUIET)
+if(Python3_FOUND)
 
 message(STATUS "══════════════════════════════════════════════════")
 message(STATUS "  BitDB CMake Configuration")
@@ -145,3 +178,4 @@ if(BUILD_PORTABLE_TARGETS)
     target_include_directories(test_suite_portable PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_options(test_suite_portable PRIVATE ${BITDB_BASE_FLAGS})
 endif()
+endif() # Python3_FOUND

@@ -16,12 +16,52 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#else
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #endif
 
 #include "PathConfig.h"
 
 using namespace std;
 namespace fs = std::filesystem;
+
+static int spawn_executable_sync(const fs::path& exePath) {
+#if defined(_WIN32)
+    STARTUPINFOW si{};
+    PROCESS_INFORMATION pi{};
+    si.cb = sizeof(si);
+    std::wstring cmdLine = L"\"" + exePath.wstring() + L"\"";
+    std::vector<wchar_t> mutableCmd(cmdLine.begin(), cmdLine.end());
+    mutableCmd.push_back(L'\0');
+
+    if (!CreateProcessW(
+            exePath.wstring().c_str(),
+            mutableCmd.data(),
+            NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+        return -1;
+    }
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD exitCode = 1;
+    GetExitCodeProcess(pi.hProcess, &exitCode);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    return static_cast<int>(exitCode);
+#else
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        std::string pathStr = exePath.string();
+        char* argv[] = { const_cast<char*>(pathStr.c_str()), nullptr };
+        execv(pathStr.c_str(), argv);
+        _exit(127);
+    }
+    int status = 0;
+    if (waitpid(pid, &status, 0) < 0) return -1;
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+#endif
+}
 
 struct FileSnapshot {
     fs::file_time_type last_write;
@@ -146,8 +186,7 @@ int main(int argc, char* argv[]) {
             if (!fs::exists(buildExe)) {
                 cerr << "[Watchdog] ERROR: Engine executable not found at '" << buildExe.string() << "'\n";
             } else {
-                string cmd = "\"" + buildExe.string() + "\"";
-                int ret = system(cmd.c_str());
+                int ret = spawn_executable_sync(buildExe);
                 if (ret == 0) {
                     cout << "[Watchdog] Database sync completed successfully.\n\n";
                     current_snapshot = new_snapshot;

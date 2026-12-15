@@ -27,6 +27,8 @@
 #include "embed.h"
 #include "probe_vectors.h"
 #include "Routing.h"
+#include "Crc32.h"
+#include "StorageFormat.h"
 #include "PathConfig.h"
 
 using namespace std;
@@ -79,80 +81,30 @@ static vector<uint32_t> fuzzy_segments(const int8_t* emb) {
 }
 
 // ─────────────────────────────────────────────────
-// Constants & Formats
+// Constants & Formats (imported from StorageFormat.h)
 // ─────────────────────────────────────────────────
 
-static constexpr uint32_t DIMS          = 384;
-static constexpr uint32_t NUM_SEGMENTS  = BitDB::NUM_SEGMENTS; // 256
-static constexpr uint32_t MAGIC         = 0x42444234u;         // "BDB4"
-static constexpr uint32_t VERSION       = 4;                   // Version 4: Columnar 128KB Extents & MIH
+using BitDB::DIMS;
+using BitDB::NUM_SEGMENTS;
+static constexpr uint32_t MAGIC   = BitDB::FORMAT_MAGIC;
+static constexpr uint32_t VERSION = BitDB::FORMAT_VERSION;
 
-// ─────────────────────────────────────────────────
-// Binary layout structs
-// ─────────────────────────────────────────────────
-
-#pragma pack(push, 1)
-struct SegDirHeader {
-    uint32_t magic;
-    uint32_t version;
-    uint32_t num_segments;
-    uint32_t reserved;
-};
-#pragma pack(pop)
-static_assert(sizeof(SegDirHeader) == 16, "SegDirHeader must be 16 bytes");
-
-#pragma pack(push, 1)
-struct SegEntry {
-    uint64_t chunk_store_offset;   // byte offset of primary chunk record in chunk_store.bin
-    uint32_t chunk_count;          // number of chunk records in primary extent
-    uint32_t ext_chain_head;       // 0 if single extent, or 1-based index into segment_extents.bin
-    float    centroid[DIMS];       // WAND bound: extent centroid
-    float    max_radius;           // WAND bound: max distance to centroid
-};
-#pragma pack(pop)
-static_assert(sizeof(SegEntry) == 1556, "SegEntry must be 1556 bytes");
-
-#pragma pack(push, 1)
-struct ExtentNode {
-    uint64_t chunk_store_offset;
-    uint32_t chunk_count;
-    uint32_t next_extent_idx;      // 0 if end of chain, or 1-based index
-    float    centroid[DIMS];       // WAND bound: extent centroid
-    float    max_radius;           // WAND bound: max distance to centroid
-};
-#pragma pack(pop)
-static_assert(sizeof(ExtentNode) == 1556, "ExtentNode must be 1556 bytes");
-
-static constexpr uint32_t EXTENT_BYTES     = 131072; // 128 KB
-static constexpr uint32_t EXTENT_CAPACITY  = 283;
-static constexpr uint32_t HEADER_BYTES     = 512;
-static constexpr uint32_t CODES_BYTES      = EXTENT_CAPACITY * BitDB::BINARY_CODE_BYTES; // 13584
-static constexpr uint32_t STAGE1_BYTES     = HEADER_BYTES + CODES_BYTES;                 // 14096
-static constexpr uint32_t EMBEDDINGS_BYTES = EXTENT_CAPACITY * DIMS;                     // 108672
-static constexpr uint32_t METADATA_BYTES   = EXTENT_CAPACITY * 28;                       // 7924
-static constexpr uint32_t PADDING_BYTES    = EXTENT_BYTES - (STAGE1_BYTES + EMBEDDINGS_BYTES + METADATA_BYTES); // 380
-
-#pragma pack(push, 1)
-struct ExtentHeader {
-    uint32_t extent_id;
-    uint32_t record_count;
-    uint32_t next_extent_idx;
-    uint8_t  reserved[500];
-};
-#pragma pack(pop)
-static_assert(sizeof(ExtentHeader) == HEADER_BYTES, "ExtentHeader must be 512 bytes");
-
-#pragma pack(push, 1)
-struct ChunkRecordMeta {
-    uint64_t text_offset;
-    uint32_t text_length;
-    uint32_t doc_id;
-    uint32_t page_num;
-    uint32_t chunk_idx_in_page;
-    uint32_t signature;
-};
-#pragma pack(pop)
-static_assert(sizeof(ChunkRecordMeta) == 28, "ChunkRecordMeta must be 28 bytes");
+using BitDB::SegDirHeader;
+using BitDB::SegEntry;
+using BitDB::ExtentNode;
+using BitDB::EXTENT_BYTES;
+using BitDB::EXTENT_CAPACITY;
+using BitDB::HEADER_BYTES;
+using BitDB::CODES_BYTES;
+using BitDB::STAGE1_BYTES;
+using BitDB::EMBEDDINGS_BYTES;
+using BitDB::METADATA_BYTES;
+using BitDB::PADDING_BYTES;
+using BitDB::ExtentHeader;
+using BitDB::ChunkRecordMeta;
+using BitDB::ExtentBlock;
+using BitDB::CatalogHeader;
+using BitDB::DocEntry;
 
 struct RawRecord {
     int8_t   embedding[DIMS];
@@ -166,39 +118,6 @@ struct RawRecord {
     uint8_t  binary_code[BitDB::BINARY_CODE_BYTES];
 };
 
-#pragma pack(push, 1)
-struct ExtentBlock {
-    ExtentHeader    header;
-    uint8_t         binary_codes[EXTENT_CAPACITY][BitDB::BINARY_CODE_BYTES];
-    int8_t          embeddings[EXTENT_CAPACITY][DIMS];
-    ChunkRecordMeta metadata[EXTENT_CAPACITY];
-    uint8_t         padding[PADDING_BYTES];
-};
-#pragma pack(pop)
-static_assert(sizeof(ExtentBlock) == EXTENT_BYTES, "ExtentBlock must be exactly 128 KB");
-
-#pragma pack(push, 1)
-struct CatalogHeader {
-    uint32_t num_docs;
-    uint32_t active_docs;
-};
-#pragma pack(pop)
-static_assert(sizeof(CatalogHeader) == 8, "CatalogHeader must be 8 bytes");
-
-#pragma pack(push, 1)
-struct DocEntry {
-    uint32_t doc_id;               //   4
-    uint32_t page_count;           //   4
-    uint64_t chunk_store_start;    //   8
-    uint32_t chunk_count;          //   4
-    uint32_t is_deleted;           //   4 — 0 = active, 1 = tombstoned
-    uint64_t file_size;            //   8
-    uint64_t last_write_time;      //   8
-    char     filename[216];        // 216 — null-terminated PDF filename
-};
-#pragma pack(pop)
-static_assert(sizeof(DocEntry) == 256, "DocEntry must be 256 bytes");
-
 // ─────────────────────────────────────────────────
 // Telemetry Globals
 // ─────────────────────────────────────────────────
@@ -206,23 +125,11 @@ static uint64_t global_bit_tally[32] = {0};
 static std::vector<float> global_extent_radii;
 
 // ─────────────────────────────────────────────────
-// Helper: Atomic file replacement (Crash-Safe Commit)
+// Helper: Durable Atomic file replacement (Crash-Safe Commit)
 // ─────────────────────────────────────────────────
 
 static bool atomic_commit_file(const fs::path& tmpPath, const fs::path& dstPath) {
-#if defined(_WIN32)
-    if (ReplaceFileW(dstPath.wstring().c_str(), tmpPath.wstring().c_str(), NULL, REPLACEFILE_IGNORE_MERGE_ERRORS, NULL, NULL)) {
-        return true;
-    }
-    if (MoveFileExW(tmpPath.wstring().c_str(), dstPath.wstring().c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        return true;
-    }
-    return false;
-#else
-    std::error_code ec;
-    fs::rename(tmpPath, dstPath, ec);
-    return !ec;
-#endif
+    return BitDB::atomic_commit_file_durable(tmpPath, dstPath);
 }
 
 static void write_extent_blocks(
@@ -285,6 +192,12 @@ static void write_extent_blocks(
         // Log telemetry
         global_extent_radii.push_back(max_radius);
         
+        // Compute CRC32C over extent payload (codes + embeddings + metadata)
+        uint32_t crc = BitDB::crc32c(block.binary_codes, sizeof(block.binary_codes));
+        crc = BitDB::crc32c_update(crc, block.embeddings, sizeof(block.embeddings));
+        crc = BitDB::crc32c_update(crc, block.metadata, sizeof(block.metadata));
+        block.header.crc32 = crc;
+
         uint64_t extentOffset = static_cast<uint64_t>(chunkAppend.tellp());
         chunkAppend.write(reinterpret_cast<const char*>(&block), sizeof(ExtentBlock));
         
@@ -1012,16 +925,33 @@ int main(int argc, char* argv[]) {
 
     // ── Transactional Commit Sequence ──
     // Step 1: Make all payload and directory files durable at their destination paths
+    bool commitOk = true;
+    auto commitChecked = [&](const string& tmp, const string& dst) {
+        if (fs::exists(tmp)) {
+            if (!atomic_commit_file(tmp, dst)) {
+                cerr << "[Build] FATAL: Failed atomic commit " << tmp << " -> " << dst << "\n";
+                commitOk = false;
+            }
+        }
+    };
     string tmpChunk = chunkFile + ".tmp";
-    if (fs::exists(tmpChunk))   atomic_commit_file(tmpChunk, chunkFile);
-    if (fs::exists(tmpMih))     atomic_commit_file(tmpMih, mihFile);
-    if (fs::exists(tmpExt))     atomic_commit_file(tmpExt, extFile);
-    if (fs::exists(tmpSeg))     atomic_commit_file(tmpSeg, segFile);
-    if (fs::exists(tmpCat))     atomic_commit_file(tmpCat, catFile);
-    if (fs::exists(tmpTextFile)) atomic_commit_file(tmpTextFile, textFile);
+    commitChecked(tmpChunk, chunkFile);
+    commitChecked(tmpMih, mihFile);
+    commitChecked(tmpExt, extFile);
+    commitChecked(tmpSeg, segFile);
+    commitChecked(tmpCat, catFile);
+    commitChecked(tmpTextFile, textFile);
+
+    if (!commitOk) {
+        cerr << "[Build] Aborting manifest commit due to file commit error.\n";
+        return 1;
+    }
 
     // Step 2: Commit the manifest as the single atomic commit point of generation N+1
-    atomic_commit_file(tmpManifest, manifestFile);
+    if (!atomic_commit_file(tmpManifest, manifestFile)) {
+        cerr << "[Build] FATAL: Failed atomic commit for manifest.bin\n";
+        return 1;
+    }
 
     // ── Summary & Diagnostics ──
     cout << "\n==================================================\n";

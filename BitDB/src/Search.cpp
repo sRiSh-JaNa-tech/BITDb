@@ -27,106 +27,38 @@
 #include "embed.h"
 #include "probe_vectors.h"
 #include "Routing.h"
+#include "Crc32.h"
+#include "StorageFormat.h"
 #include "PathConfig.h"
 
 using namespace std;
 namespace fs = std::filesystem;
 
 // ─────────────────────────────────────────────────
-// Constants & Formats (identical to Build.cpp)
+// Constants & Formats (imported from StorageFormat.h)
 // ─────────────────────────────────────────────────
 
-static constexpr uint32_t DIMS          = 384;
-static constexpr uint32_t NUM_SEGMENTS  = BitDB::NUM_SEGMENTS;
-static constexpr uint32_t MAGIC         = 0x42444234u;
-static constexpr uint32_t VERSION       = 4;
+using BitDB::DIMS;
+using BitDB::NUM_SEGMENTS;
+static constexpr uint32_t MAGIC   = BitDB::FORMAT_MAGIC;
+static constexpr uint32_t VERSION = BitDB::FORMAT_VERSION;
 
-#pragma pack(push, 1)
-struct SegDirHeader {
-    uint32_t magic;
-    uint32_t version;
-    uint32_t num_segments;
-    uint32_t reserved;
-};
-
-#pragma pack(push, 1)
-struct SegEntry {
-    uint64_t chunk_store_offset;
-    uint32_t chunk_count;
-    uint32_t ext_chain_head;
-    float    centroid[DIMS];
-    float    max_radius;
-};
-#pragma pack(pop)
-
-#pragma pack(push, 1)
-struct ExtentNode {
-    uint64_t chunk_store_offset;
-    uint32_t chunk_count;
-    uint32_t next_extent_idx;
-    float    centroid[DIMS];
-    float    max_radius;
-};
-#pragma pack(pop)
-
-static constexpr uint32_t EXTENT_BYTES     = 131072; // 128 KB
-static constexpr uint32_t EXTENT_CAPACITY  = 283;
-static constexpr uint32_t HEADER_BYTES     = 512;
-static constexpr uint32_t CODES_BYTES      = EXTENT_CAPACITY * BitDB::BINARY_CODE_BYTES; // 13584
-static constexpr uint32_t STAGE1_BYTES     = HEADER_BYTES + CODES_BYTES;                 // 14096
-static constexpr uint32_t EMBEDDINGS_BYTES = EXTENT_CAPACITY * DIMS;                     // 108672
-static constexpr uint32_t METADATA_BYTES   = EXTENT_CAPACITY * 28;                       // 7924
-static constexpr uint32_t PADDING_BYTES    = EXTENT_BYTES - (STAGE1_BYTES + EMBEDDINGS_BYTES + METADATA_BYTES); // 380
-
-#pragma pack(push, 1)
-struct ExtentHeader {
-    uint32_t extent_id;
-    uint32_t record_count;
-    uint32_t next_extent_idx;
-    uint8_t  reserved[500];
-};
-#pragma pack(pop)
-static_assert(sizeof(ExtentHeader) == HEADER_BYTES, "ExtentHeader must be 512 bytes");
-
-#pragma pack(push, 1)
-struct ChunkRecordMeta {
-    uint64_t text_offset;
-    uint32_t text_length;
-    uint32_t doc_id;
-    uint32_t page_num;
-    uint32_t chunk_idx_in_page;
-    uint32_t signature;
-};
-#pragma pack(pop)
-static_assert(sizeof(ChunkRecordMeta) == 28, "ChunkRecordMeta must be 28 bytes");
-
-#pragma pack(push, 1)
-struct ExtentBlock {
-    ExtentHeader    header;
-    uint8_t         binary_codes[EXTENT_CAPACITY][BitDB::BINARY_CODE_BYTES];
-    int8_t          embeddings[EXTENT_CAPACITY][DIMS];
-    ChunkRecordMeta metadata[EXTENT_CAPACITY];
-    uint8_t         padding[PADDING_BYTES];
-};
-#pragma pack(pop)
-static_assert(sizeof(ExtentBlock) == EXTENT_BYTES, "ExtentBlock must be exactly 128 KB");
-
-struct CatalogHeader {
-    uint32_t num_docs;
-    uint32_t active_docs;
-};
-
-struct DocEntry {
-    uint32_t doc_id;
-    uint32_t page_count;
-    uint64_t chunk_store_start;
-    uint32_t chunk_count;
-    uint32_t is_deleted;
-    uint64_t file_size;
-    uint64_t last_write_time;
-    char     filename[216];
-};
-#pragma pack(pop)
+using BitDB::SegDirHeader;
+using BitDB::SegEntry;
+using BitDB::ExtentNode;
+using BitDB::EXTENT_BYTES;
+using BitDB::EXTENT_CAPACITY;
+using BitDB::HEADER_BYTES;
+using BitDB::CODES_BYTES;
+using BitDB::STAGE1_BYTES;
+using BitDB::EMBEDDINGS_BYTES;
+using BitDB::METADATA_BYTES;
+using BitDB::PADDING_BYTES;
+using BitDB::ExtentHeader;
+using BitDB::ChunkRecordMeta;
+using BitDB::ExtentBlock;
+using BitDB::CatalogHeader;
+using BitDB::DocEntry;
 
 // ─────────────────────────────────────────────────
 // Candidate Hit for Bounded Top-K Min-Heap
@@ -159,15 +91,11 @@ struct FinalResult {
 };
 
 // ─────────────────────────────────────────────────
-// Fast int8 dot product
+// Fast int8 dot product (delegates to AVX2 / scalar dispatcher in Routing.h)
 // ─────────────────────────────────────────────────
 
 static inline int32_t dot_int8(const int8_t* a, const int8_t* b, uint32_t dims) {
-    int32_t score = 0;
-    for (uint32_t i = 0; i < dims; ++i) {
-        score += static_cast<int32_t>(a[i]) * static_cast<int32_t>(b[i]);
-    }
-    return score;
+    return BitDB::dot_int8(a, b, dims);
 }
 
 // ─────────────────────────────────────────────────
@@ -186,6 +114,9 @@ private:
 
     string chunkFile;
     string textFile;
+    ifstream chunkStream;
+    ifstream textStream;
+    uint64_t chunkFileSize = 0;
     bool ready = false;
 
 public:
@@ -276,6 +207,16 @@ public:
                 }
             }
         }
+
+        // 5. Open persistent file streams & cache chunk store size
+        chunkStream.open(chunkFile, ios::binary);
+        if (!chunkStream) {
+            cerr << "[Search] ERROR: Cannot open chunk_store.bin\n";
+            return false;
+        }
+        chunkStream.seekg(0, ios::end);
+        chunkFileSize = static_cast<uint64_t>(chunkStream.tellg());
+        textStream.open(textFile, ios::binary);
 
         ready = true;
         return true;
@@ -473,23 +414,30 @@ public:
             segsToSearch.push_back(c.seg_id);
         }
 
-        cout << "[Search] Probing " << segsToSearch.size() << " segment partition(s) (numProbes=" << numProbes << " segment IDs): [";
+        ostream& logOut = jsonOutput ? cerr : cout;
+        logOut << "[Search] Probing " << segsToSearch.size() << " segment partition(s) (numProbes=" << numProbes << " segment IDs): [";
         for (size_t s_i = 0; s_i < min(segsToSearch.size(), (size_t)32); ++s_i) {
-            cout << (s_i > 0 ? ", " : "") << segsToSearch[s_i];
+            logOut << (s_i > 0 ? ", " : "") << segsToSearch[s_i];
         }
-        if (segsToSearch.size() > 32) cout << ", ... (" << segsToSearch.size() << " total)";
-        cout << "] via Cauchy-Schwarz & MIH-guided routing\n";
+        if (segsToSearch.size() > 32) logOut << ", ... (" << segsToSearch.size() << " total)";
+        logOut << "] via Cauchy-Schwarz & MIH-guided routing\n";
 
 
 
         // ─── Step 3: Scan Extents using 2-Stage Asymmetric I/O & Bounded Min-Heap ───
         auto tDisk0 = chrono::high_resolution_clock::now();
 
-        ifstream chunkIn(chunkFile, ios::binary);
-        if (!chunkIn) {
-            cerr << "[Search] ERROR: Cannot open chunk_store.bin\n";
-            return;
+        if (!chunkStream.is_open()) {
+            chunkStream.open(chunkFile, ios::binary);
+            if (!chunkStream) {
+                cerr << "[Search] ERROR: Cannot open chunk_store.bin\n";
+                return;
+            }
+            chunkStream.seekg(0, ios::end);
+            chunkFileSize = static_cast<uint64_t>(chunkStream.tellg());
         }
+        chunkStream.clear();
+        ifstream& chunkIn = chunkStream;
 
         priority_queue<CandidateHit, vector<CandidateHit>, greater<CandidateHit>> minHeap;
         // Fuzzy-duplicated chunks may appear in several probed segments; dedupe by text_offset.
@@ -557,13 +505,11 @@ public:
                 ExtentHeader hdr;
                 uint8_t extent_codes[EXTENT_CAPACITY][BitDB::BINARY_CODE_BYTES];
 
-                // ── Extent Integrity Validation ──
-                chunkIn.seekg(0, ios::end);
-                uint64_t fileSize = static_cast<uint64_t>(chunkIn.tellg());
+                // ── Extent Integrity Validation (uses cached file size, zero extra seek) ──
                 uint64_t extentEnd = node.chunk_store_offset + EXTENT_BYTES;
-                if (extentEnd > fileSize) {
+                if (extentEnd > chunkFileSize) {
                     cerr << "[Search] WARNING: Corrupt extent at offset " << node.chunk_store_offset
-                         << " extends beyond file size (" << fileSize << " bytes). Skipping.\n";
+                         << " extends beyond file size (" << chunkFileSize << " bytes). Skipping.\n";
                     totalCandidates += node.chunk_count;
                     continue;
                 }
@@ -682,7 +628,6 @@ public:
                 }
             }
         }
-        chunkIn.close();
         auto tDisk1 = chrono::high_resolution_clock::now();
         double diskMs = chrono::duration<double, milli>(tDisk1 - tDisk0).count();
 
@@ -699,7 +644,11 @@ public:
         vector<FinalResult> results;
         results.reserve(topHits.size());
 
-        ifstream textIn(textFile, ios::binary);
+        if (!textStream.is_open()) {
+            textStream.open(textFile, ios::binary);
+        }
+        textStream.clear();
+        ifstream& textIn = textStream;
         for (const auto& hit : topHits) {
             FinalResult fr;
             fr.score      = hit.score;
@@ -721,7 +670,6 @@ public:
             }
             results.push_back(fr);
         }
-        textIn.close();
         auto tText1 = chrono::high_resolution_clock::now();
         double textMs = chrono::duration<double, milli>(tText1 - tText0).count();
 
@@ -736,20 +684,18 @@ public:
                 string snippet = r.passage;
                 for (auto& c : snippet) {
                     if (c == '\r' || c == '\n') c = ' ';
-                    else if (c == '"') c = '\'';
-                    else if (c == '\\') c = '/';
                 }
                 if (snippet.size() > 1000) snippet = snippet.substr(0, 1000) + "...";
-                
+
                 cout << (i > 0 ? "," : "") << "{"
                      << "\"rank\":" << (i + 1) << ","
                      << "\"score\":" << r.score << ","
                      << "\"cosine_sim\":" << fixed << setprecision(4) << r.cosine_sim << ","
-                     << "\"filename\":\"" << r.filename << "\","
+                     << "\"filename\":\"" << BitDB::json_escape(r.filename) << "\","
                      << "\"doc_id\":" << r.doc_id << ","
                      << "\"text_offset\":" << r.text_offset << ","
                      << "\"page_num\":" << r.page_num << ","
-                     << "\"passage\":\"" << snippet << "\""
+                     << "\"passage\":\"" << BitDB::json_escape(snippet) << "\""
                      << "}";
             }
             cout << "],\"latency_ms\":{"
@@ -834,7 +780,7 @@ int main(int argc, char* argv[]) {
             cout << "  --all, -a           Include tombstoned/deleted files when listing\n";
             cout << "  --interactive, -i   Launch in persistent REPL mode\n";
             cout << "  --json              Output search results in JSON format\n";
-            cout << "  --probes N          Number of partition segment IDs to probe (default 4)\n";
+            cout << "  --probes N          Number of partition segment IDs to probe (default 256, max 256)\n";
             cout << "                      Specifies count of Voronoi segment IDs (0..255) to search\n";
             cout << "                      via margin ranking of the 8 segment hyperplane bits.\n";
             cout << "                      (Note: specifies number of segment IDs, not 32 signature dimensions)\n\n";

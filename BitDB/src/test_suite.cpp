@@ -32,6 +32,8 @@
 
 #include "probe_vectors.h"
 #include "Routing.h"
+#include "Crc32.h"
+#include "StorageFormat.h"
 #include "PathConfig.h"
 #include <unordered_set>
 #include <unordered_map>
@@ -39,69 +41,27 @@
 using namespace std;
 namespace fs = std::filesystem;
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// Prototype-4 Layout Constants & Geometry
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-static constexpr uint32_t DIMS          = 384;
-static constexpr uint32_t NUM_SEGMENTS  = BitDB::NUM_SEGMENTS;
-static constexpr uint32_t MAGIC         = 0x42444234u;
-static constexpr uint32_t VERSION       = 4;
+// ─────────────────────────────────────────────────────────────────
+// Prototype-4 Layout Constants & Geometry (from StorageFormat.h)
+// ─────────────────────────────────────────────────────────────────
+using BitDB::DIMS;
+using BitDB::NUM_SEGMENTS;
+static constexpr uint32_t MAGIC   = BitDB::FORMAT_MAGIC;
+static constexpr uint32_t VERSION = BitDB::FORMAT_VERSION;
 
-static constexpr uint32_t EXTENT_BYTES     = 131072; // 128 KB
-static constexpr uint32_t EXTENT_CAPACITY  = 283;
-static constexpr uint32_t HEADER_BYTES     = 512;
-static constexpr uint32_t CODES_BYTES      = EXTENT_CAPACITY * BitDB::BINARY_CODE_BYTES; // 13584
-static constexpr uint32_t STAGE1_BYTES     = HEADER_BYTES + CODES_BYTES;                 // 14096
-static constexpr uint32_t EMBEDDINGS_BYTES = EXTENT_CAPACITY * DIMS;                     // 108672
-static constexpr uint32_t METADATA_BYTES   = EXTENT_CAPACITY * 28;                       // 7924
-static constexpr uint32_t PADDING_BYTES    = EXTENT_BYTES - (STAGE1_BYTES + EMBEDDINGS_BYTES + METADATA_BYTES); // 380
-
-#pragma pack(push, 1)
-struct ExtentHeader {
-    uint32_t extent_id;
-    uint32_t record_count;
-    uint32_t next_extent_idx;
-    uint8_t  reserved[500];
-};
-#pragma pack(pop)
-
-#pragma pack(push, 1)
-struct ChunkRecordMeta {
-    uint64_t text_offset;
-    uint32_t text_length;
-    uint32_t doc_id;
-    uint32_t page_num;
-    uint32_t chunk_idx_in_page;
-    uint32_t signature;
-};
-#pragma pack(pop)
-
-#pragma pack(push, 1)
-struct ExtentBlock {
-    ExtentHeader    header;
-    uint8_t         codes[EXTENT_CAPACITY][BitDB::BINARY_CODE_BYTES];
-    int8_t          embeddings[EXTENT_CAPACITY][DIMS];
-    ChunkRecordMeta metadata[EXTENT_CAPACITY];
-    uint8_t         padding[PADDING_BYTES];
-};
-#pragma pack(pop)
-
-#pragma pack(push, 1)
-struct SegDirHeader {
-    uint32_t magic;
-    uint32_t version;
-    uint32_t num_segments;
-    uint32_t reserved;
-};
-
-struct SegEntry {
-    uint64_t chunk_store_offset;
-    uint32_t chunk_count;
-    uint32_t ext_chain_head;
-    float    centroid[DIMS];
-    float    max_radius;
-};
-#pragma pack(pop)
+using BitDB::EXTENT_BYTES;
+using BitDB::EXTENT_CAPACITY;
+using BitDB::HEADER_BYTES;
+using BitDB::CODES_BYTES;
+using BitDB::STAGE1_BYTES;
+using BitDB::EMBEDDINGS_BYTES;
+using BitDB::METADATA_BYTES;
+using BitDB::PADDING_BYTES;
+using BitDB::ExtentHeader;
+using BitDB::ChunkRecordMeta;
+using BitDB::ExtentBlock;
+using BitDB::SegDirHeader;
+using BitDB::SegEntry;
 
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Test Harness Utilities
@@ -939,6 +899,45 @@ static bool test_fallback_segment_ranking_geometry() {
 }
 
 // ─────────────────────────────────────────────────────────────────
+// Test 19: AVX2 vs Scalar Parity for dot_int8 & adc_score + CRC32C & JSON Escape
+// ─────────────────────────────────────────────────────────────────
+static bool test_simd_dot_adc_and_crc32c() {
+    mt19937 rng(2026);
+    uniform_int_distribution<int> i8dist(-128, 127);
+    uniform_int_distribution<int> u8dist(0, 255);
+
+    for (int iter = 0; iter < 200; ++iter) {
+        int8_t a[DIMS], b[DIMS];
+        uint8_t code[BitDB::BINARY_CODE_BYTES];
+        for (uint32_t d = 0; d < DIMS; ++d) {
+            a[d] = static_cast<int8_t>(i8dist(rng));
+            b[d] = static_cast<int8_t>(i8dist(rng));
+        }
+        for (uint32_t c = 0; c < BitDB::BINARY_CODE_BYTES; ++c) {
+            code[c] = static_cast<uint8_t>(u8dist(rng));
+        }
+        int32_t dotDyn = BitDB::dot_int8(a, b, DIMS);
+        int32_t dotRef = BitDB::dot_int8_scalar(a, b, DIMS);
+        TEST_ASSERT(dotDyn == dotRef, "SIMD dot_int8 must match scalar exactly");
+
+        int32_t adcDyn = BitDB::adc_score(a, code);
+        int32_t adcRef = BitDB::adc_score_scalar(a, code);
+        TEST_ASSERT(adcDyn == adcRef, "SIMD adc_score must match scalar exactly");
+    }
+
+    // Standard CRC32C check vector ("123456789" -> 0xE3069283)
+    const char* check = "123456789";
+    uint32_t crc = BitDB::crc32c(check, 9);
+    TEST_ASSERT(crc == 0xE3069283u, "CRC32C standard test vector mismatch");
+
+    // RFC 8259 JSON escaping check
+    std::string escaped = BitDB::json_escape("path\\to\\\"file\"\n\t\x01");
+    TEST_ASSERT(escaped == "path\\\\to\\\\\\\"file\\\"\\n\\t\\u0001", "json_escape mismatch");
+
+    return true;
+}
+
+// ─────────────────────────────────────────────────────────────────
 // Main Test Runner Entrypoint
 // ─────────────────────────────────────────────────────────────────
 int main() {
@@ -968,6 +967,7 @@ int main() {
     RUN_TEST(test_watchdog_failure_state_handling);
     RUN_TEST(test_partial_read_and_corruption_handling);
     RUN_TEST(test_fallback_segment_ranking_geometry);
+    RUN_TEST(test_simd_dot_adc_and_crc32c);
 
     cout << "\n--------------------------------------------------\n";
     cout << "  Test Summary: " << g_testsPassed << " passed, " << g_testsFailed << " failed\n";
