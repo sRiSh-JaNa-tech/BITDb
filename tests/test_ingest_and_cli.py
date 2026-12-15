@@ -152,6 +152,8 @@ def test_thin_cli_ingest_query_and_repl_using_server_embeddings(tmp_path: Path, 
         ],
     }
     monkeypatch.setattr(ingest_mod, "extract_pdf_chunks", lambda p, **_: fake_chunks[Path(p).resolve()])
+    from bitdb_sdk import cli as cli_mod
+    monkeypatch.setattr(cli_mod, "_has_module", lambda name: name == "pymupdf" or __import__("importlib").util.find_spec(name) is not None)
 
     app = create_app(ServerConfig(data_dir=tmp_path / "srv_data", embedder=HashEmbeddingFunction(dimension=64)))
 
