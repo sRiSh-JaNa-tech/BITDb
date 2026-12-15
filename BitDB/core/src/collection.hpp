@@ -351,8 +351,6 @@ public:
         auto tio0 = std::chrono::high_resolution_clock::now();
         if (snap->extent_index && !snap->extent_index->partitions.empty() && snap->router) {
             const auto& eidx = *snap->extent_index;
-            float margins[HyperplaneRouter::MAX_BITS] = {};
-            uint32_t qsig = snap->router->signature_and_margins(qvec.data(), margins);
 
             struct PartRank {
                 uint32_t part_idx;
@@ -366,14 +364,6 @@ public:
                 const auto& p = eidx.partitions[pi];
                 if (p.extent_indices.empty()) continue;
 
-                // Margin penalty across this partition's dynamic prefix bits
-                float penalty = 0.0f;
-                uint32_t pmask = (p.prefix_bits == 0) ? 0u : ((1u << p.prefix_bits) - 1u);
-                uint32_t diff = (qsig & pmask) ^ p.prefix_value;
-                for (uint32_t b = 0; b < p.prefix_bits; ++b) {
-                    if ((diff >> b) & 1u) penalty += margins[b];
-                }
-
                 float c_score = 0.0f;
                 float bound = 0.0f;
                 if (cfg_.metric == Metric::L2) {
@@ -386,7 +376,8 @@ public:
                     bound = q_dot_c + q_norm * p.max_radius;
                     c_score = q_dot_c;
                 }
-                float rank_score = (diff == 0 ? 1e6f : 0.0f) - penalty + 0.5f * c_score;
+                // Rank partitions by how close their centroid is to the query
+                float rank_score = c_score;
                 ranked.push_back({pi, rank_score, bound});
             }
 
@@ -394,11 +385,20 @@ public:
                 return a.rank_score > b.rank_score;
             });
 
-            // Adaptive default probes: if selective filter is active, probe all partitions so recall stays high!
+            // Default probe budget (probes == 0):
+            //  - filtered queries, or small collections (<= 32 partitions): probe all
+            //    partitions, so results are exact.
+            //  - otherwise: probe the nearest max(32, partitions / 10) partitions.
+            //    Partitions are k-means clusters, so this keeps recall high while
+            //    reading a small fraction of the extents.
             uint32_t max_probes = q.probes;
+            const uint32_t total_parts = static_cast<uint32_t>(ranked.size());
             if (max_probes == 0) {
-                max_probes = allowed ? static_cast<uint32_t>(ranked.size())
-                                     : static_cast<uint32_t>(ranked.size());
+                if (allowed || total_parts <= 32) {
+                    max_probes = total_parts;
+                } else {
+                    max_probes = std::min<uint32_t>(total_parts, std::max<uint32_t>(32, total_parts / 10));
+                }
             } else {
                 max_probes = std::min<uint32_t>(max_probes, static_cast<uint32_t>(ranked.size()));
             }
