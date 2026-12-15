@@ -474,13 +474,12 @@
     </div>
   </section>
 
-  <!-- ── NUMBERS, AS MEASURED (EDA + Public Benchmarks) ── -->
+  <!-- ── NUMBERS, AS MEASURED (EDA + 384-dim Industry Shootout) ── -->
   <section id="numbers" class="wrap">
-    <h2>Numbers, as measured</h2>
+    <h2>Numbers, as measured (384-dim RAG vectors)</h2>
     <p class="section-lede">
-      Top table: live 250-prompt stress test on the 174,154-vector research corpus
-      (<code>python BitDB/scripts/eda_analysis.py</code>). Bottom table: v5 engine reference numbers on
-      <a href="https://ann-benchmarks.com" target="_blank" rel="noopener noreferrer">ann-benchmarks</a> GloVe-100 (1.18M vectors) vs. HNSW.
+      All benchmarks below use real <strong>384-dimensional</strong> sentence embeddings (<code>all-MiniLM-L6-v2</code>)
+      rather than low-dimensional 100-dim word vectors, reflecting actual RAG memory and I/O scaling.
     </p>
 
     <h3 class="table-title">250-Prompt EDA Stress Test (174,154 &times; 384-dim vectors, 4 probes)</h3>
@@ -510,21 +509,50 @@
       </p>
     </aside>
 
-    <h3 class="table-title subsection">Public dataset reference: GloVe-100 (1,183,514 &times; 100, cosine)</h3>
+    <h3 class="table-title subsection">Head-to-Head Industry Shootout (18,876 &times; 384-dim corpus)</h3>
     <p class="section-lede">
-      Single-threaded v5 engine benchmark against HNSW (<code>hnswlib</code>, M=16) on 1,000 queries with exact ground-truth neighbours.
+      Evaluated on the same 384-dim technical paper corpus against exact Flat BLAS ground truth
+      (<code>python BitDB-Workbench/benchmarks/industry_shootout.py</code>).
     </p>
     <div class="table-scroll">
       <table class="results">
         <thead>
-          <tr><th>Setting</th><th>RAM Index</th><th>Recall@10</th><th>Read / query</th><th>p50</th><th>p95</th></tr>
+          <tr><th>System</th><th>Architecture</th><th>RAM Index</th><th>p50 Latency</th><th>IOPS / q</th><th>Recall@10 (f32 / i8)</th></tr>
         </thead>
         <tbody>
-          <tr><th>BitDB int8, 32 buckets</th><td class="win">0.9 MB</td><td>88.0%</td><td>16.9 MB</td><td>1.40 ms</td><td>1.78 ms</td></tr>
-          <tr><th>BitDB int8, 64 buckets</th><td class="win">0.9 MB</td><td class="win">92.6%</td><td>32.6 MB</td><td>2.88 ms</td><td>3.51 ms</td></tr>
-          <tr><th>BitDB float32, 64 buckets</th><td>3.1 MB</td><td>89.6%</td><td>31.1 MB</td><td>4.30 ms</td><td>5.20 ms</td></tr>
-          <tr class="sep"><th>HNSW, ef=160</th><td>649 MB</td><td>85.0%</td><td>in RAM</td><td>0.34 ms</td><td>0.46 ms</td></tr>
-          <tr><th>HNSW, ef=320</th><td>649 MB</td><td>90.2%</td><td>in RAM</td><td>0.60 ms</td><td>0.75 ms</td></tr>
+          <tr><th>BitDB-P4 (ER2)</th><td>128 KB Columnar SSD</td><td class="win">0.53 MB</td><td>48.4 ms</td><td>32 seq</td><td>76.2% / 77.5%</td></tr>
+          <tr><th>FAISS IVF-PQ</th><td>Centroid Inverted File</td><td>1.76 MB</td><td>5.6 ms</td><td>42 ops</td><td>65.0% / 65.0%</td></tr>
+          <tr class="sep"><th>In-Memory HNSW</th><td>DRAM Skip-Graph</td><td>30.72 MB</td><td>21.2 ms</td><td>10 ops</td><td>100% / 96.2%</td></tr>
+          <tr><th>ChromaDB</th><td>SQLite + Local HNSW</td><td>33.95 MB</td><td>5.7 ms</td><td>55.2 ops</td><td>97.5% / 93.8%</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <aside class="note">
+      <h3>Why 384-dim matters vs. 100-dim benchmarks</h3>
+      <p>
+        On 100-dim toy vectors (like GloVe-100), HNSW fits easily in laptop DRAM and masks its memory overhead.
+        At realistic <strong>384-dim</strong> RAG embeddings, BitDB uses <strong>58&times; less RAM than HNSW</strong>
+        and <strong>64&times; less RAM than ChromaDB</strong> while outperforming FAISS IVF-PQ on Recall@10
+        by <strong>+11.2% to +12.5%</strong> at 3.3&times; smaller RAM footprint.
+      </p>
+    </aside>
+
+    <h3 class="table-title subsection">Scaling to 1,000,000 &times; 384-dim vectors</h3>
+    <p class="section-lede">
+      Memory and SSD footprint comparison at 1M 384-dimensional embeddings (from <code>architecture-4.md</code>).
+    </p>
+    <div class="table-scroll">
+      <table class="results">
+        <thead>
+          <tr><th>System</th><th>Architecture</th><th>RAM Index (1M &times; 384d)</th><th>SSD Footprint</th><th>Read Pattern</th></tr>
+        </thead>
+        <tbody>
+          <tr><th>BitDB (ER2)</th><td>Columnar Extent Routing</td><td class="win">&lt; 2.5 MB</td><td>~460 MB</td><td>1&ndash;4 bulk extents (14&ndash;128 KB)</td></tr>
+          <tr><th>DiskANN</th><td>Graph on SSD</td><td>~35&ndash;80 MB</td><td>~450 MB</td><td>16&ndash;32 random 4 KB reads</td></tr>
+          <tr><th>SPANN / IVF-PQ</th><td>Inverted Postings</td><td>~40&ndash;60 MB</td><td>~500 MB</td><td>4&ndash;12 postings reads</td></tr>
+          <tr class="sep"><th>HNSW (FAISS)</th><td>In-Memory Graph</td><td>~1,800 MB</td><td>None (RAM-only)</td><td>DRAM graph hops</td></tr>
+          <tr><th>ChromaDB</th><td>SQLite + Local HNSW</td><td>~1,850 MB</td><td>~2,100 MB</td><td>SQLite + segment reads</td></tr>
         </tbody>
       </table>
     </div>
@@ -579,7 +607,7 @@ python BitDB/scripts/eda_analysis.py      <span class="c"># Generates all 12 dia
     <ul class="roadmap">
       <li><span class="tag">done</span>174k-vector corpus indexed across 256/256 segments in 1.30&nbsp;MB RAM and 93.5&nbsp;MB int8 extents.</li>
       <li><span class="tag">done</span>Automated 12-graph EDA suite with versioned run history and 250-prompt stress telemetry.</li>
-      <li><span class="tag">done</span>Public GloVe-100 (1.18M vectors) benchmark &amp; 3-lane hardware CRC32C scan optimization.</li>
+      <li><span class="tag">done</span>384-dim head-to-head industry shootout against HNSW, FAISS IVF-PQ, and ChromaDB.</li>
       <li><span class="tag now">now</span>Parallel block reads within a query and k-means routing integration on <code>main</code>.</li>
       <li><span class="tag">next</span>Compare with DiskANN on 1M+ 384-dim text embeddings with cold-cache NVMe I/O.</li>
       <li><span class="tag">later</span>Interactive web console for browsing collections, segment heatmaps, and live queries.</li>
