@@ -441,13 +441,17 @@ public:
                     else resp.stats.bytes_read += em.block_bytes;
 
                     for (uint32_t slot = 0; slot < em.record_count; ++slot) {
+                        // Score first: the vector is already in the block, while the
+                        // record/filter lookups are hash-table probes. Only candidates
+                        // that would actually enter the top-k pay for those lookups.
+                        float s = eidx.score_slot(blk->data(), eidx.extent_capacity, slot,
+                                                  qvec.data(), q_i8.empty() ? nullptr : q_i8.data(), q_i8_scale);
+                        if (min_heap.size() == candidate_k && !(s > min_heap.top().score)) continue;
+
                         uint64_t iid = eidx.slot_internal_id(blk->data(), eidx.extent_capacity, slot);
                         auto rit = snap->records.find(iid);
                         if (rit == snap->records.end() || rit->second.deleted) continue;
                         if (allowed && allowed->find(iid) == allowed->end()) continue;
-
-                        float s = eidx.score_slot(blk->data(), eidx.extent_capacity, slot,
-                                                  qvec.data(), q_i8.empty() ? nullptr : q_i8.data(), q_i8_scale);
                         push_candidate(iid, s);
                     }
                 }

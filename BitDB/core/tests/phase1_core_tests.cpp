@@ -36,6 +36,17 @@ static bool test_crc32c_vectors() {
     uint32_t c = crc32c("1234", 4);
     c = crc32c_update(c, "56789", 5);
     ASSERT_TRUE(c == 0xE3069283u, "Incremental CRC32C mismatch");
+
+    // Hardware and slice-by-8 software paths must agree for every length/offset
+    std::mt19937 rng(99);
+    std::vector<uint8_t> buf(4096 + 7);
+    for (auto& b : buf) b = static_cast<uint8_t>(rng());
+    for (size_t off : {0u, 1u, 3u, 7u}) {
+        for (size_t len : {0u, 1u, 7u, 8u, 9u, 63u, 64u, 1000u, 4096u}) {
+            uint32_t ref = ~bitdb::detail::crc32c_sw(~0u, buf.data() + off, len);
+            ASSERT_TRUE(crc32c(buf.data() + off, len) == ref, "CRC32C hardware/software mismatch");
+        }
+    }
     return true;
 }
 
