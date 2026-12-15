@@ -1,24 +1,22 @@
 # BitDB AWS EC2 Deployment (Right-sized for a 2 GB Database on t3.medium / c6i.large)
-# Includes Caddy for automatic HTTPS so Cloudflare Pages (getbitdb.pages.dev) can query cleanly.
+# Includes Caddy for automatic HTTPS via sslip.io or a custom domain.
 
 services:
   bitdb:
     build:
       context: ../..
-      dockerfile: Dockerfile
+      dockerfile: deploy/aws/Dockerfile.aws
     container_name: bitdb-server
-    expose:
-      - "8000"
+    ports:
+      - "8000:8000"
     environment:
       BITDB_DATA_DIR: /var/lib/bitdb
-      # Optional read-only key for public playground + admin key for ingestion:
-      # BITDB_API_KEYS: "public-demo-key:reader,your-admin-secret:admin"
-      BITDB_RATE_LIMIT_RPS: "20"
-      BITDB_RATE_LIMIT_BURST: "40"
+      BITDB_RATE_LIMIT_RPS: "25"
+      BITDB_RATE_LIMIT_BURST: "50"
       BITDB_DEVICE: "cpu"
     volumes:
       - /mnt/bitdb_ebs:/var/lib/bitdb
-    mem_limit: 2560m
+    mem_limit: 2800m
     restart: unless-stopped
 
   caddy:
@@ -28,7 +26,7 @@ services:
       - "80:80"
       - "443:443"
     environment:
-      BITDB_DOMAIN: "${BITDB_DOMAIN:-api.getbitdb.org}"
+      BITDB_DOMAIN: "${BITDB_DOMAIN}"
     command: >
       caddy reverse-proxy
       --from $${BITDB_DOMAIN}

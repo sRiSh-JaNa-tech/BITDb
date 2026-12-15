@@ -1,0 +1,39 @@
+# AWS EC2 Production Dockerfile for BitDB Server + CPU MiniLM Embedder
+FROM gcc:13-bookworm AS builder
+
+WORKDIR /src
+COPY BitDB/core /src/BitDB/core
+RUN mkdir -p /out && \
+    g++ -std=c++17 -O3 -mavx2 -mfma -fPIC -shared \
+        -IBitDB/core/include -IBitDB/core/src \
+        BitDB/core/src/c_api.cpp \
+        -o /out/libbitdb.so -lpthread
+
+FROM python:3.11-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    BITDB_LIB_PATH=/app/lib/libbitdb.so \
+    BITDB_DATA_DIR=/var/lib/bitdb \
+    BITDB_HOST=0.0.0.0 \
+    BITDB_PORT=8000 \
+    BITDB_DEVICE=cpu
+
+WORKDIR /app
+COPY --from=builder /out/libbitdb.so /app/lib/libbitdb.so
+COPY pyproject.toml README.md /app/
+COPY bitdb_sdk /app/bitdb_sdk
+COPY bitdb_server /app/bitdb_server
+
+# Install server + lightweight CPU-only PyTorch & sentence-transformers for live query_text
+RUN pip install --no-cache-dir ".[server]" && \
+    pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch && \
+    pip install --no-cache-dir sentence-transformers && \
+    python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2')" && \
+    mkdir -p /var/lib/bitdb
+
+EXPOSE 8000
+HEALTHCHECK --interval=15s --timeout=5s --start-period=25s --retries=5 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')" || exit 1
+
+CMD ["bitdb-server"]
