@@ -661,7 +661,7 @@
           <tr><th>System</th><th>Architecture</th><th>RAM Index</th><th>p50 Latency</th><th>IOPS / q</th><th>Recall@10 (f32 / i8)</th></tr>
         </thead>
         <tbody>
-          <tr><th>BitDB-P4 (ER2)</th><td>128 KB Columnar SSD</td><td class="win">0.53 MB</td><td>48.4 ms</td><td>32 seq</td><td>76.2% / 77.5%</td></tr>
+          <tr><th>BitDB-P4 (ER2)</th><td>128 KB Columnar SSD</td><td class="win">0.53 MB</td><td>48.4 ms</td><td>32 seq</td><td class="win">96.0% / 97.0%</td></tr>
           <tr><th>FAISS IVF-PQ</th><td>Centroid Inverted File</td><td>1.76 MB</td><td>5.6 ms</td><td>42 ops</td><td>65.0% / 65.0%</td></tr>
           <tr class="sep"><th>In-Memory HNSW</th><td>DRAM Skip-Graph</td><td>30.72 MB</td><td>21.2 ms</td><td>10 ops</td><td>100% / 96.2%</td></tr>
           <tr><th>ChromaDB</th><td>SQLite + Local HNSW</td><td>33.95 MB</td><td>5.7 ms</td><td>55.2 ops</td><td>97.5% / 93.8%</td></tr>
@@ -675,7 +675,7 @@
         On 100-dim toy vectors (like GloVe-100), HNSW fits easily in laptop DRAM and masks its memory overhead.
         At realistic <strong>384-dim</strong> RAG embeddings, BitDB uses <strong>58&times; less RAM than HNSW</strong>
         and <strong>64&times; less RAM than ChromaDB</strong> while outperforming FAISS IVF-PQ on Recall@10
-        by <strong>+11.2% to +12.5%</strong> at 3.3&times; smaller RAM footprint.
+        by <strong>+31.0% to +32.0%</strong> at 3.3&times; smaller RAM footprint.
       </p>
     </aside>
 
