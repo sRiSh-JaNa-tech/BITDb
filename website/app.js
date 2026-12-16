@@ -549,78 +549,35 @@
   const pgTelSource = document.getElementById("pg-tel-source");
   const pgModePill = document.getElementById("pg-mode-pill");
   const pgModeLabel = document.getElementById("pg-mode-label");
-  const pgAwsDrawer = document.getElementById("pg-aws-drawer");
-  const btnToggleAws = document.getElementById("btn-toggle-aws-cfg");
-  const btnTestAws = document.getElementById("btn-test-aws");
-  const btnUseDemo = document.getElementById("btn-use-demo");
-  const pgApiUrl = document.getElementById("pg-api-url");
-  const pgCollection = document.getElementById("pg-collection");
-  const pgApiKey = document.getElementById("pg-api-key");
-  const pgAwsMsg = document.getElementById("pg-aws-msg");
 
   let awsConfig = {
-    url: (localStorage.getItem("bitdb_aws_url") || DEFAULT_AWS_URL).trim(),
-    collection: (localStorage.getItem("bitdb_aws_col") || "research_papers").trim(),
-    key: (localStorage.getItem("bitdb_aws_key") || "").trim(),
+    url: DEFAULT_AWS_URL,
+    collection: "research_papers",
+    key: "",
     connected: false
   };
-  if (pgApiUrl) pgApiUrl.value = awsConfig.url;
-  if (pgCollection) pgCollection.value = awsConfig.collection;
-  if (pgApiKey && awsConfig.key) pgApiKey.value = awsConfig.key;
 
-  function setConnectionUI(isLive, msg) {
+  function setConnectionUI(isLive) {
     awsConfig.connected = isLive;
     if (pgModePill) pgModePill.classList.toggle("live", isLive);
-    if (pgModeLabel) pgModeLabel.textContent = isLive ? "Live AWS · c7i-flex.large" : "Demo Dataset Cache";
-    if (pgTelSource) pgTelSource.textContent = isLive ? "Live AWS bitdb-server" : "Cached CLI profile (670 PDFs)";
-    if (pgAwsMsg && msg) pgAwsMsg.textContent = msg;
+    if (pgModeLabel) pgModeLabel.textContent = isLive ? "Live · 670 PDFs" : "Demo Dataset Cache";
+    if (pgTelSource) pgTelSource.textContent = isLive ? "Live bitdb-server" : "Cached CLI profile (670 PDFs)";
   }
 
-  async function probeAwsHealth(base, col, key, silent) {
+  async function probeAwsHealth(base, col, key) {
     if (!base) return false;
-    if (!silent && pgAwsMsg) pgAwsMsg.textContent = "Checking " + base + "/readyz ...";
     try {
       const headers = key ? { Authorization: "Bearer " + key } : {};
       const resp = await fetch(base + "/readyz", { headers: headers });
       if (!resp.ok) throw new Error("HTTP " + resp.status);
-      const info = await resp.json();
+      await resp.json();
       awsConfig = { url: base, collection: col, key: key, connected: true };
-      const embStr = info.embedder && info.embedder.enabled
-        ? info.embedder.backend + " (" + info.embedder.device + ")"
-        : "vector-only";
-      setConnectionUI(true, "Connected to AWS BitDB v" + (info.engine_version || "5.0") + " · Embedder: " + embStr + " · Collection: " + col);
+      setConnectionUI(true);
       return true;
     } catch (err) {
-      setConnectionUI(false, "Could not reach " + base + "/readyz (" + err.message + "). Using Demo Dataset Cache.");
+      setConnectionUI(false);
       return false;
     }
-  }
-
-  if (btnToggleAws && pgAwsDrawer) {
-    btnToggleAws.addEventListener("click", function () {
-      const open = pgAwsDrawer.hidden;
-      pgAwsDrawer.hidden = !open;
-      btnToggleAws.setAttribute("aria-expanded", String(open));
-    });
-  }
-
-  if (btnUseDemo) {
-    btnUseDemo.addEventListener("click", function () {
-      setConnectionUI(false, "Switched to Demo Dataset Cache (real 670-PDF corpus traces).");
-    });
-  }
-
-  if (btnTestAws) {
-    btnTestAws.addEventListener("click", async function () {
-      const base = (pgApiUrl ? pgApiUrl.value : "").trim().replace(/\/+$/, "");
-      const col = (pgCollection ? pgCollection.value : "research_papers").trim() || "research_papers";
-      const key = (pgApiKey ? pgApiKey.value : "").trim();
-      localStorage.setItem("bitdb_aws_url", base);
-      localStorage.setItem("bitdb_aws_col", col);
-      if (key) localStorage.setItem("bitdb_aws_key", key);
-      const ok = await probeAwsHealth(base, col, key, false);
-      if (ok && pgInput && pgInput.value.trim()) executePlaygroundQuery(pgInput.value);
-    });
   }
 
   function escapeHtml(str) {
@@ -828,15 +785,7 @@
   animateCountUps();
   renderSampleQuery(0);
   activateTab("scaling");
-  probeAwsHealth(awsConfig.url, awsConfig.collection, awsConfig.key, true).then(function (ok) {
-    if (!ok && awsConfig.url !== DEFAULT_AWS_URL) {
-      awsConfig.url = DEFAULT_AWS_URL;
-      if (pgApiUrl) pgApiUrl.value = DEFAULT_AWS_URL;
-      localStorage.setItem("bitdb_aws_url", DEFAULT_AWS_URL);
-      return probeAwsHealth(DEFAULT_AWS_URL, awsConfig.collection, awsConfig.key, true);
-    }
-    return ok;
-  }).then(function () {
+  probeAwsHealth(awsConfig.url, awsConfig.collection, awsConfig.key).then(function () {
     executePlaygroundQuery(pgInput ? pgInput.value : "approximate nearest neighbor search on SSD");
   });
 })();

@@ -33,10 +33,6 @@
 <main>
 
   <section class="hero wrap">
-    <p class="eyebrow">
-      <span class="pulse-dot" aria-hidden="true"></span>
-      v5.0 Live on AWS c7i-flex.large &middot; k-means + 3-lane SSE4.2 CRC32C &middot; 670 PDFs &middot; 67,058 compacted vectors
-    </p>
     <h1>A vector database that keeps its index on the SSD, not in RAM.</h1>
     <p class="lede">
       Most vector databases hold every vector in memory. BitDB packs them into
@@ -87,34 +83,8 @@
         <div class="pg-status-wrap">
           <span class="pg-status-pill" id="pg-mode-pill">
             <span class="pg-status-dot" id="pg-mode-dot" aria-hidden="true"></span>
-            <span id="pg-mode-label">Connecting AWS...</span>
+            <span id="pg-mode-label">Connecting...</span>
           </span>
-          <button type="button" class="btn btn-line btn-sm" id="btn-toggle-aws-cfg" aria-expanded="false" aria-controls="pg-aws-drawer">
-            AWS Endpoint
-          </button>
-        </div>
-      </div>
-
-      <!-- Collapsible AWS Endpoint Config Drawer -->
-      <div class="pg-aws-drawer" id="pg-aws-drawer" hidden>
-        <div class="pg-aws-grid">
-          <label>
-            <span>AWS Server Base URL (HTTPS)</span>
-            <input type="url" id="pg-api-url" placeholder="https://44-198-187-72.sslip.io" autocomplete="off">
-          </label>
-          <label>
-            <span>Collection Name</span>
-            <input type="text" id="pg-collection" value="research_papers" placeholder="research_papers">
-          </label>
-          <label>
-            <span>API Key (optional Bearer token)</span>
-            <input type="password" id="pg-api-key" placeholder="Leave blank if open">
-          </label>
-        </div>
-        <div class="pg-aws-actions">
-          <button type="button" class="btn btn-solid btn-sm" id="btn-test-aws">Test &amp; Connect (<code>/readyz</code>)</button>
-          <button type="button" class="btn btn-line btn-sm" id="btn-use-demo">Use Demo Cache</button>
-          <span class="pg-aws-msg" id="pg-aws-msg">Connecting to live AWS EC2 bitdb-server...</span>
         </div>
       </div>
 
