@@ -268,7 +268,7 @@
             <rect x="494" y="38" width="200" height="84" rx="2" class="box"/>
             <text x="594" y="59" class="t">3. WAND Upper Bound</text>
             <text x="594" y="79" class="s">(q &middot; C&#7472;) + ||q|| &middot; R&#7472;</text>
-            <rect x="524" y="90" width="140" height="20" rx="2" class="badge-pill"/>
+            <rect x="512" y="90" width="164" height="20" rx="2" class="badge-pill"/>
             <text x="594" y="103" class="badge-txt">0 SSD I/O if &le; heap.top</text>
           </g>
 
@@ -292,7 +292,7 @@
           <g class="stage-group" data-stage-el="4">
             <rect x="16" y="250" width="444" height="122" rx="2" class="box"/>
             <text x="238" y="272" class="t">4. Two-Stage 128 KB Columnar Read &amp; AVX2 ADC</text>
-            <text x="238" y="290" class="s">Stage 1 (~14 KB): Header + 283&times;48B Codes &rarr; Harley-Seal vpshufb (&lt;2.5 &mu;s)</text>
+            <text x="238" y="290" class="s" style="font-size:10.5px;">Stage 1 (~14 KB): Header + 283&times;48B Codes &rarr; AVX2 vpshufb (&lt;2.5 &mu;s)</text>
             <g class="extents" id="svg-ssd-extents">
               <rect x="34" y="302" width="46" height="30" rx="2"/>
               <rect x="86" y="302" width="46" height="30" rx="2" class="hit"/>
@@ -303,7 +303,7 @@
               <rect x="346" y="302" width="46" height="30" rx="2" class="hit"/>
               <rect x="398" y="302" width="46" height="30" rx="2"/>
             </g>
-            <text x="238" y="354" class="s">Dynamic Crossover: count &gt; 40 &rarr; 1 bulk 116 KB read | count &le; 40 &rarr; targeted seeks</text>
+            <text x="238" y="354" class="s" style="font-size:10.5px;">Crossover: &gt;40 recs &rarr; 1 bulk 116 KB read &middot; &le;40 &rarr; targeted seeks</text>
           </g>
 
           <!-- Connector from surviving extents into Stage 4 & Stage 5 -->
@@ -398,17 +398,14 @@
           <h3>Inside a 128 KB Physical NVMe Extent (Columnar Extent Layout)</h3>
           <span>512 B + 13,584 B + 108,672 B + 7,924 B + 380 B = 131,072 Bytes exact</span>
         </div>
-        <div class="cel-bar" role="group" aria-label="128 KB extent byte sections">
-          <div class="cel-seg s-hdr active" tabindex="0" data-cel="hdr">512 B</div>
+        <div class="cel-bar" id="cel-bar" role="group" aria-label="128 KB extent byte sections">
+          <div class="cel-seg s-hdr" tabindex="0" data-cel="hdr">512 B</div>
           <div class="cel-seg s-code" tabindex="0" data-cel="code">13,584 B Codes</div>
           <div class="cel-seg s-vec" tabindex="0" data-cel="vec">108,672 B int8 Embeddings (283 &times; 384 B)</div>
           <div class="cel-seg s-meta" tabindex="0" data-cel="meta">7,924 B Meta</div>
           <div class="cel-seg s-pad" tabindex="0" data-cel="pad">380 B</div>
         </div>
-        <div class="cel-detail" id="cel-detail">
-          <span><strong>Section 1 &middot; Extent Header (512 B):</strong> Extent ID, active record count (max 283), overflow chain pointer, and reserved alignment bytes.</span>
-          <code>Stage 1 Read (~14 KB)</code>
-        </div>
+        <div class="cel-detail" id="cel-detail" hidden></div>
       </div>
   </section>
 

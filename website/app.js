@@ -190,6 +190,7 @@
     meta: { desc: "<strong>Section 4 · Metadata &amp; Text Offsets (7,924 B = 283 × 28 B):</strong> DocID, PageNum, ChunkIdx, TextOffset, and TextLength pointing into pdf_text.bin.", badge: "Stage 2 Read (Zero String I/O)" },
     pad:  { desc: "<strong>Section 5 · Page Alignment Padding (380 B):</strong> Pads every ExtentBlock to exactly 131,072 bytes (128 KB) to align cleanly with physical NVMe flash pages.", badge: "128 KB NVMe Alignment" }
   };
+  const celBar = document.getElementById("cel-bar");
   const celDetail = document.getElementById("cel-detail");
   const celSegs = document.querySelectorAll(".cel-seg");
   function setCel(key) {
@@ -197,12 +198,20 @@
     if (!info || !celDetail) return;
     celSegs.forEach(function (el) { el.classList.toggle("active", el.dataset.cel === key); });
     celDetail.innerHTML = "<span>" + info.desc + "</span><code>" + info.badge + "</code>";
+    celDetail.hidden = false;
+  }
+  function clearCel() {
+    celSegs.forEach(function (el) { el.classList.remove("active"); });
+    if (celDetail) celDetail.hidden = true;
   }
   celSegs.forEach(function (el) {
     el.addEventListener("mouseenter", function () { setCel(el.dataset.cel); });
-    el.addEventListener("click", function () { setCel(el.dataset.cel); });
     el.addEventListener("focus", function () { setCel(el.dataset.cel); });
+    el.addEventListener("blur", clearCel);
   });
+  if (celBar) {
+    celBar.addEventListener("mouseleave", clearCel);
+  }
 
   // ── 3. SVG Chart Renderers ──
   function renderScalingCharts() {

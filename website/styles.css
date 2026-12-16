@@ -297,6 +297,7 @@ h2 { font-family: var(--serif); font-size: 34px; line-height: 1.15; letter-spaci
   color: var(--ink-2);
   display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap;
 }
+.cel-detail[hidden] { display: none; }
 .cel-detail code { color: var(--ink); }
 
 /* ── Live EDA Interactive Suite ── */
