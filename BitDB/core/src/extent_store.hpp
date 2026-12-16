@@ -23,6 +23,9 @@
 #include <cmath>
 #include <cstring>
 #include <algorithm>
+#include <limits>
+#include <random>
+#include <thread>
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -476,6 +479,106 @@ struct CompactItem {
     const float* vec; // already normalized if COSINE
 };
 
+struct Bucket {
+    uint32_t prefix_bits = 0;
+    uint32_t prefix_val = 0;
+    std::vector<CompactItem> recs;
+};
+
+// Assigns each item to its nearest centroid, splitting the work across threads.
+inline void kmeans_assign(
+    const std::vector<CompactItem>& items,
+    const std::vector<float>& centroids,
+    uint32_t k, uint32_t dims,
+    std::vector<uint32_t>& out
+) {
+    out.assign(items.size(), 0);
+    const size_t n = items.size();
+    unsigned hw = std::max(1u, std::thread::hardware_concurrency());
+    size_t nthreads = std::min<size_t>(hw, std::max<size_t>(1, n / 2048));
+    auto work = [&](size_t lo, size_t hi) {
+        for (size_t i = lo; i < hi; ++i) {
+            float best = std::numeric_limits<float>::max();
+            uint32_t arg = 0;
+            for (uint32_t c = 0; c < k; ++c) {
+                float d = simd::l2_sq_f32(items[i].vec, centroids.data() + static_cast<size_t>(c) * dims, dims);
+                if (d < best) { best = d; arg = c; }
+            }
+            out[i] = arg;
+        }
+    };
+    if (nthreads <= 1) { work(0, n); return; }
+    std::vector<std::thread> pool;
+    size_t chunk = (n + nthreads - 1) / nthreads;
+    for (size_t t = 0; t < nthreads; ++t) {
+        size_t lo = t * chunk, hi = std::min(n, lo + chunk);
+        if (lo >= hi) break;
+        pool.emplace_back(work, lo, hi);
+    }
+    for (auto& th : pool) th.join();
+}
+
+// Lloyd's k-means with k = ceil(n / target_per_part). Centroids are trained on a
+// sample (at most 64 points per centroid) and then every item is assigned once.
+// Deterministic: seeded RNG, so the same data always gives the same layout.
+inline std::vector<uint32_t> kmeans_partition(
+    const std::vector<CompactItem>& items,
+    uint32_t dims,
+    size_t target_per_part,
+    uint32_t iterations = 12
+) {
+    const size_t n = items.size();
+    std::vector<uint32_t> assignment(n, 0);
+    if (n == 0) return assignment;
+    uint32_t k = static_cast<uint32_t>(std::max<size_t>(1, (n + target_per_part - 1) / std::max<size_t>(1, target_per_part)));
+    if (k == 1) return assignment;
+
+    std::mt19937_64 rng(0x5EEDB17DBULL);
+    std::vector<size_t> order(n);
+    for (size_t i = 0; i < n; ++i) order[i] = i;
+    std::shuffle(order.begin(), order.end(), rng);
+
+    size_t sample_n = std::min<size_t>(n, static_cast<size_t>(k) * 64);
+    std::vector<CompactItem> sample;
+    sample.reserve(sample_n);
+    for (size_t i = 0; i < sample_n; ++i) sample.push_back(items[order[i]]);
+
+    std::vector<float> centroids(static_cast<size_t>(k) * dims);
+    for (uint32_t c = 0; c < k; ++c) {
+        std::copy(sample[c % sample_n].vec, sample[c % sample_n].vec + dims,
+                  centroids.begin() + static_cast<size_t>(c) * dims);
+    }
+
+    std::vector<uint32_t> sample_assign;
+    std::vector<float> sums(static_cast<size_t>(k) * dims);
+    std::vector<uint32_t> counts(k);
+    for (uint32_t it = 0; it < iterations; ++it) {
+        kmeans_assign(sample, centroids, k, dims, sample_assign);
+        std::fill(sums.begin(), sums.end(), 0.0f);
+        std::fill(counts.begin(), counts.end(), 0u);
+        for (size_t i = 0; i < sample_n; ++i) {
+            float* s = sums.data() + static_cast<size_t>(sample_assign[i]) * dims;
+            for (uint32_t d = 0; d < dims; ++d) s[d] += sample[i].vec[d];
+            counts[sample_assign[i]]++;
+        }
+        for (uint32_t c = 0; c < k; ++c) {
+            float* dst = centroids.data() + static_cast<size_t>(c) * dims;
+            if (counts[c] == 0) {
+                // Re-seed an empty cluster from a random sample point
+                const float* src = sample[rng() % sample_n].vec;
+                std::copy(src, src + dims, dst);
+                continue;
+            }
+            float inv = 1.0f / static_cast<float>(counts[c]);
+            const float* s = sums.data() + static_cast<size_t>(c) * dims;
+            for (uint32_t d = 0; d < dims; ++d) dst[d] = s[d] * inv;
+        }
+    }
+
+    kmeans_assign(items, centroids, k, dims, assignment);
+    return assignment;
+}
+
 inline bool build_extent_generation(
     const std::filesystem::path& dir_path,
     uint64_t new_generation,
@@ -494,58 +597,30 @@ inline bool build_extent_generation(
     idx->extent_block_bytes = compute_extent_block_bytes(cfg.dimension, cfg.quantization, idx->extent_capacity);
     idx->cache = std::move(shared_cache);
 
-    // Determine initial prefix depth
-    uint32_t base_bits = 0;
-    uint32_t target_p = std::max(1u, cfg.initial_partitions);
-    while ((1u << base_bits) < target_p && base_bits < 16) base_bits++;
+    (void)router;
 
-    struct Bucket {
-        uint32_t prefix_bits;
-        uint32_t prefix_val;
-        std::vector<CompactItem> recs;
-    };
-
-    uint32_t num_init = 1u << base_bits;
-    uint32_t mask = (base_bits == 0) ? 0u : ((1u << base_bits) - 1u);
-    std::vector<Bucket> initial(num_init);
-    for (uint32_t b = 0; b < num_init; ++b) {
-        initial[b].prefix_bits = base_bits;
-        initial[b].prefix_val = b;
-    }
-    for (const auto& it : items) {
-        uint32_t bid = it.signature & mask;
-        initial[bid].recs.push_back(it);
-    }
-
-    // Dynamic splitting: recursively split overloaded buckets using next signature bit!
+    // Partitions are k-means clusters: vectors that are close together land in
+    // the same partition, so a query only needs to read the few partitions whose
+    // centroids are nearest to it. Each partition targets about two extents.
     const size_t split_limit = std::max<size_t>(
         idx->extent_capacity,
         static_cast<size_t>(cfg.split_threshold_extents) * idx->extent_capacity
     );
+    const size_t target_per_part = std::max<size_t>(idx->extent_capacity, split_limit / 2);
 
     std::vector<Bucket> final_buckets;
-    std::vector<Bucket> work = std::move(initial);
-    while (!work.empty()) {
-        Bucket cur = std::move(work.back());
-        work.pop_back();
-        if (cur.recs.empty()) continue;
-
-        if (cur.recs.size() > split_limit && cur.prefix_bits < router.num_bits) {
-            Bucket lo{cur.prefix_bits + 1, cur.prefix_val, {}};
-            Bucket hi{cur.prefix_bits + 1, cur.prefix_val | (1u << cur.prefix_bits), {}};
-            uint32_t bit_mask = 1u << cur.prefix_bits;
-            for (const auto& r : cur.recs) {
-                if (r.signature & bit_mask) hi.recs.push_back(r);
-                else lo.recs.push_back(r);
-            }
-            // Only accept split if both sides are non-empty; otherwise emit as-is
-            if (!lo.recs.empty() && !hi.recs.empty()) {
-                work.push_back(std::move(hi));
-                work.push_back(std::move(lo));
-                continue;
-            }
+    {
+        auto assignment = kmeans_partition(items, cfg.dimension, target_per_part);
+        uint32_t k = 0;
+        for (uint32_t a : assignment) k = std::max(k, a + 1);
+        final_buckets.resize(k);
+        for (size_t i = 0; i < items.size(); ++i) {
+            final_buckets[assignment[i]].recs.push_back(items[i]);
         }
-        final_buckets.push_back(std::move(cur));
+        final_buckets.erase(
+            std::remove_if(final_buckets.begin(), final_buckets.end(),
+                           [](const Bucket& b) { return b.recs.empty(); }),
+            final_buckets.end());
     }
 
     // Write columnar extent file for this generation

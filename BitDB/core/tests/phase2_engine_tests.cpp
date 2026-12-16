@@ -375,6 +375,82 @@ static bool test_c_api_and_snapshots() {
     return true;
 }
 
+// 7. Routing quality: on clustered data, probing a few partitions must find
+//    almost all true neighbours while reading a small fraction of extents.
+static bool test_routing_recall_with_few_probes() {
+    auto dir = make_temp_dir("routing");
+    Database db(dir);
+    ASSERT_TRUE(db.open().ok(), "db.open failed");
+
+    const uint32_t D = 64, C = 100, N = 20000, Q = 50, K = 10;
+    CollectionConfig cfg;
+    cfg.name = "route_col";
+    cfg.max_extent_records = 64;   // many partitions, like a large collection
+    cfg.dimension = D;
+    cfg.metric = Metric::COSINE;
+    cfg.quantization = Quantization::FLOAT32;
+    cfg.wal_compact_threshold = 0;
+    ASSERT_TRUE(db.create_collection(cfg).ok(), "create_collection failed");
+    auto col = db.get_collection("route_col");
+
+    std::mt19937 rng(11);
+    std::normal_distribution<float> noise(0.0f, 0.05f);
+    std::vector<std::vector<float>> centers(C);
+    for (auto& c : centers) { c = rand_vec(rng, D); simd::normalize_f32(c.data(), c.data(), D); }
+
+    auto sample = [&](uint32_t c) {
+        std::vector<float> v(D);
+        for (uint32_t d = 0; d < D; ++d) v[d] = centers[c][d] + noise(rng);
+        simd::normalize_f32(v.data(), v.data(), D);
+        return v;
+    };
+
+    std::vector<std::vector<float>> data(N);
+    std::vector<UpsertRecord> batch;
+    for (uint32_t i = 0; i < N; ++i) {
+        data[i] = sample(i % C);
+        UpsertRecord r;
+        r.id = std::to_string(i);
+        r.vector = data[i];
+        batch.push_back(std::move(r));
+    }
+    ASSERT_TRUE(col->upsert_batch(batch).ok(), "upsert_batch failed");
+    ASSERT_TRUE(col->compact(true).ok(), "compact failed");
+    auto st = col->stats();
+
+    double recall_sum = 0.0, extents_sum = 0.0;
+    for (uint32_t qi = 0; qi < Q; ++qi) {
+        auto qv = sample(rng() % C);
+        std::vector<std::pair<float, uint32_t>> exact(N);
+        for (uint32_t i = 0; i < N; ++i) exact[i] = {simd::dot_f32(qv.data(), data[i].data(), D), i};
+        std::partial_sort(exact.begin(), exact.begin() + K, exact.end(),
+                          [](const auto& a, const auto& b) { return a.first > b.first; });
+
+        SearchQuery sq;
+        sq.vector = qv;
+        sq.top_k = K;
+        sq.probes = 4;
+        auto resp = col->search(sq);
+        uint32_t hit = 0;
+        for (const auto& h : resp.hits) {
+            for (uint32_t j = 0; j < K; ++j) {
+                if (h.id == std::to_string(exact[j].second)) { hit++; break; }
+            }
+        }
+        recall_sum += static_cast<double>(hit) / K;
+        extents_sum += resp.stats.extents_read;
+    }
+    double recall = recall_sum / Q;
+    double read_frac = (extents_sum / Q) / std::max<double>(1.0, st.num_extents);
+    std::cout << "    [Info] probes=4 over " << st.num_partitions << " partitions: recall@10="
+              << recall * 100.0 << "%, extents read=" << read_frac * 100.0 << "% of " << st.num_extents << "\n";
+    ASSERT_TRUE(recall >= 0.90, "Recall@10 with 4 probes should be >= 90% on clustered data");
+    ASSERT_TRUE(read_frac <= 0.10, "4 probes should read <= 10% of extents");
+
+    fs::remove_all(dir);
+    return true;
+}
+
 int main() {
     std::cout << "==================================================\n";
     std::cout << "  BitDB Phase 2 Production Storage Engine Tests\n";
@@ -386,6 +462,7 @@ int main() {
     RUN_T(test_wal_crash_recovery);
     RUN_T(test_mvcc_concurrent_stress);
     RUN_T(test_c_api_and_snapshots);
+    RUN_T(test_routing_recall_with_few_probes);
 
     std::cout << "\nSummary: " << g_passed << " passed, " << g_failed << " failed\n";
     return g_failed == 0 ? 0 : 1;
