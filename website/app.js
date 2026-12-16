@@ -630,16 +630,28 @@
       }
     }
 
-    const ioMb = tel.bytesRead / (1024 * 1024);
-    const ioKb = tel.bytesRead / 1024;
+    const diskBytes = Number(tel.bytesRead || 0);
+    const logicalBytes = Math.max(diskBytes, (tel.extentsRead || 0) * 131072);
+    const ioMb = logicalBytes / (1024 * 1024);
+    const ioKb = logicalBytes / 1024;
+    const diskKb = diskBytes / 1024;
     const sumMs = Math.max(0.01, tel.embedMs + tel.scanMs + tel.fetchMs);
     const pEmb = (tel.embedMs / sumMs) * 100;
     const pScan = (tel.scanMs / sumMs) * 100;
     const pFetch = Math.max(2, 100 - pEmb - pScan);
 
+    let ioSubText;
+    if (diskBytes === 0 && tel.cacheHits > 0) {
+      ioSubText = ioKb.toFixed(0) + " KB scanned · 0 KB disk (LRU hit)";
+    } else if (tel.cacheHits > 0) {
+      ioSubText = diskKb.toFixed(0) + " KB disk · " + tel.cacheHits + " extents cached";
+    } else {
+      ioSubText = diskKb.toFixed(2) + " KB physical SSD read";
+    }
+
     const setTxt = function (id, val) { const el = document.getElementById(id); if (el) el.textContent = val; };
     setTxt("tel-io-mb", ioMb.toFixed(2) + " MB");
-    setTxt("tel-io-kb", ioKb.toFixed(2) + " KB bulk SSD read");
+    setTxt("tel-io-kb", ioSubText);
     setTxt("tel-total-ms", tel.totalMs.toFixed(2) + " ms");
     setTxt("tel-scan-unit", tel.scanMs.toFixed(2) + " ms SSD extent scan");
     setTxt("tel-lat-legend", "Embed " + tel.embedMs.toFixed(2) + " ms · Scan " + tel.scanMs.toFixed(2) + " ms · Fetch " + tel.fetchMs.toFixed(2) + " ms");
@@ -669,7 +681,7 @@
         "  |  Extents Read    : " + tel.extentsRead + " (" + tel.wandPruned + " WAND pruned, " + tel.cacheHits + " cache hits)\n" +
         "  |  Records Scored  : " + tel.scored + " / " + tel.candidates + " candidates\n" +
         "  |  SSD Extent Scan : " + tel.scanMs.toFixed(2) + " ms\n" +
-        "  |  Bulk I/O Read   : " + ioMb.toFixed(2) + " MB (" + ioKb.toFixed(2) + " KB)\n" +
+        "  |  Extent Volume   : " + ioMb.toFixed(2) + " MB (" + ioKb.toFixed(0) + " KB scanned, " + diskKb.toFixed(0) + " KB disk)\n" +
         "  |  Passage Fetch   : " + tel.fetchMs.toFixed(2) + " ms\n" +
         "  |  Total Latency   : " + tel.totalMs.toFixed(2) + " ms\n" +
         "  +-----------------------------------------------------+";
