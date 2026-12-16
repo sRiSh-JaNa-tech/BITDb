@@ -535,7 +535,7 @@
     }
   ];
 
-  const DEFAULT_AWS_URL = "https://98-80-135-185.sslip.io";
+  const DEFAULT_AWS_URL = "https://44-198-187-72.sslip.io";
   const pgForm = document.getElementById("pg-search-form");
   const pgInput = document.getElementById("pg-query-input");
   const pgTopK = document.getElementById("pg-topk");
@@ -826,7 +826,15 @@
   animateCountUps();
   renderSampleQuery(0);
   activateTab("scaling");
-  probeAwsHealth(awsConfig.url, awsConfig.collection, awsConfig.key, true).then(function () {
+  probeAwsHealth(awsConfig.url, awsConfig.collection, awsConfig.key, true).then(function (ok) {
+    if (!ok && awsConfig.url !== DEFAULT_AWS_URL) {
+      awsConfig.url = DEFAULT_AWS_URL;
+      if (pgApiUrl) pgApiUrl.value = DEFAULT_AWS_URL;
+      localStorage.setItem("bitdb_aws_url", DEFAULT_AWS_URL);
+      return probeAwsHealth(DEFAULT_AWS_URL, awsConfig.collection, awsConfig.key, true);
+    }
+    return ok;
+  }).then(function () {
     executePlaygroundQuery(pgInput ? pgInput.value : "approximate nearest neighbor search on SSD");
   });
 })();
