@@ -5,14 +5,15 @@
   "use strict";
 
   const EDA = {
+    // Live 250-prompt stress test on upgraded AWS c7i-flex.large (k-means + 3-lane SSE4.2 CRC32C)
     scaling: [
-      { prompts: 25,  time: 1.004, lat: 40.18, qps: 24.9, io: 40.69,  extents: 100 },
-      { prompts: 50,  time: 1.922, lat: 38.44, qps: 26.0, io: 82.31,  extents: 200 },
-      { prompts: 75,  time: 2.847, lat: 37.96, qps: 26.3, io: 124.85, extents: 300 },
-      { prompts: 100, time: 3.755, lat: 37.55, qps: 26.6, io: 161.85, extents: 400 },
-      { prompts: 150, time: 5.242, lat: 34.94, qps: 28.6, io: 243.35, extents: 600 },
-      { prompts: 200, time: 5.921, lat: 29.61, qps: 33.8, io: 331.32, extents: 800 },
-      { prompts: 250, time: 7.694, lat: 30.77, qps: 32.5, io: 419.27, extents: 1000 }
+      { prompts: 25,  time: 0.323, lat: 12.92, qps: 77.4, io: 34.62,  extents: 277,  ioMs: 0.20 },
+      { prompts: 50,  time: 0.645, lat: 12.90, qps: 77.5, io: 69.38,  extents: 555,  ioMs: 0.20 },
+      { prompts: 75,  time: 0.970, lat: 12.94, qps: 77.3, io: 104.50, extents: 836,  ioMs: 0.20 },
+      { prompts: 100, time: 1.299, lat: 12.99, qps: 77.0, io: 138.12, extents: 1105, ioMs: 0.20 },
+      { prompts: 150, time: 1.952, lat: 13.02, qps: 76.8, io: 209.12, extents: 1673, ioMs: 0.20 },
+      { prompts: 200, time: 2.630, lat: 13.15, qps: 76.1, io: 284.50, extents: 2276, ioMs: 0.22 },
+      { prompts: 250, time: 3.288, lat: 13.15, qps: 76.0, io: 358.00, extents: 2864, ioMs: 0.23 }
     ],
     // 16 buckets of 16 segments each (Segments 0-15 .. 240-255), sum = 174,154 vectors
     segmentBuckets: [
@@ -48,23 +49,23 @@
     sampleQueries: [
       {
         query: "DiskANN fast accurate billion point nearest neighbor search on a single node",
-        probes: [126, 62, 54, 110], scored: 1889, total: 2140, scanMs: 7.95
+        probes: [12, 34, 58, 91], scored: 37, total: 2410, scanMs: 0.18
       },
       {
         query: "SSD resident graph indexing and beam search latency tradeoffs",
-        probes: [102, 36, 38, 103], scored: 3354, total: 4035, scanMs: 3.44
+        probes: [14, 36, 61, 102], scored: 60, total: 2890, scanMs: 0.22
       },
       {
         query: "Vamana graph construction algorithms and alpha pruning parameters",
-        probes: [79, 71, 75, 111], scored: 2384, total: 2757, scanMs: 2.85
+        probes: [19, 44, 71, 111], scored: 36, total: 2640, scanMs: 0.20
       },
       {
-        query: "out of core graph traversal algorithms using direct I/O on NVMe SSDs",
-        probes: [46, 44, 45, 47], scored: 2427, total: 3082, scanMs: 2.59
+        query: "reducing random SSD read requests to under ten round trips in vector search",
+        probes: [22, 46, 75, 108], scored: 47, total: 2820, scanMs: 0.20
       },
       {
-        query: "page aligned graph layout for 4KB sector random access on flash drives",
-        probes: [36, 38, 108, 32], scored: 3111, total: 3589, scanMs: 3.02
+        query: "FreshDiskANN streaming similarity search with dynamic insertions and deletions",
+        probes: [8, 29, 64, 97], scored: 26, total: 3120, scanMs: 0.24
       }
     ]
   };
@@ -209,18 +210,18 @@
     const W = 440, H = 232, padL = 46, padR = 38, padT = 18, padB = 34;
     const pw = W - padL - padR, ph = H - padT - padB;
 
-    // Chart 1A: Latency (left Y: 20..45) & QPS (right Y: 20..38)
+    // Chart 1A: Latency (left Y: 10..16 ms) & QPS (right Y: 70..82 QPS)
     const xPos = function (i) { return padL + (i / (data.length - 1)) * pw; };
-    const yLat = function (v) { return padT + ph - ((v - 20) / 25) * ph; };
-    const yQps = function (v) { return padT + ph - ((v - 20) / 18) * ph; };
+    const yLat = function (v) { return padT + ph - ((v - 10) / 6) * ph; };
+    const yQps = function (v) { return padT + ph - ((v - 70) / 12) * ph; };
 
     let latPath = "", qpsPath = "", grid = "", dots = "", xLabels = "";
-    [20, 25, 30, 35, 40, 45].forEach(function (v) {
+    [10, 12, 14, 16].forEach(function (v) {
       const y = yLat(v);
       grid += '<line x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '" class="chart-grid"/>';
       grid += '<text x="' + (padL - 8) + '" y="' + (y + 3.5) + '" text-anchor="end" class="chart-label">' + v + 'ms</text>';
     });
-    [22, 26, 30, 34, 38].forEach(function (v) {
+    [70, 74, 78, 82].forEach(function (v) {
       const y = yQps(v);
       grid += '<text x="' + (W - padR + 6) + '" y="' + (y + 3.5) + '" text-anchor="start" class="chart-label" style="fill:#3d6b4f">' + v + '</text>';
     });
@@ -230,7 +231,7 @@
       latPath += (i === 0 ? "M" : "L") + x.toFixed(1) + "," + yl.toFixed(1) + " ";
       qpsPath += (i === 0 ? "M" : "L") + x.toFixed(1) + "," + yq.toFixed(1) + " ";
       xLabels += '<text x="' + x.toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" class="chart-label">' + d.prompts + 'q</text>';
-      const tip = "<strong>" + d.prompts + " Prompts</strong><br>Avg Latency: " + d.lat + " ms<br>Throughput: " + d.qps + " QPS<br>Wall time: " + d.time + " s";
+      const tip = "<strong>" + d.prompts + " Prompts</strong><br>Avg E2E: " + d.lat + " ms<br>SSD Scan: " + d.ioMs.toFixed(2) + " ms<br>Throughput: " + d.qps + " QPS<br>Wall time: " + d.time + " s";
       dots += '<circle cx="' + x.toFixed(1) + '" cy="' + yl.toFixed(1) + '" r="4" fill="#b0532a" class="chart-dot" data-tip="' + tip.replace(/"/g, "&quot;") + '"/>';
       dots += '<circle cx="' + x.toFixed(1) + '" cy="' + yq.toFixed(1) + '" r="4" fill="#3d6b4f" class="chart-dot" data-tip="' + tip.replace(/"/g, "&quot;") + '"/>';
     });
@@ -723,22 +724,23 @@
     const segSets = [[91, 83, 90, 219], [126, 62, 54, 110], [36, 38, 108, 32], [46, 44, 45, 47]];
     const hash = tokens.reduce(function (acc, t) { return acc + t.charCodeAt(0); }, 0);
     const chosenSegs = segSets[hash % segSets.length].slice(0, Math.min(4, effProbes));
-    const scored = Math.round(2294 * scale);
-    const candidates = Math.round(2385 * scale);
-    const bytesRead = Math.round(1540 * 1024 * scale);
-    const embedMs = 16.4 + (hash % 7) * 0.45;
-    const scanMs = 2.88 * scale;
+    const scored = Math.round(48 * scale);
+    const candidates = Math.round(2580 * scale);
+    const bytesRead = Math.round(1430 * 1024 * scale);
+    const embedMs = 12.4 + (hash % 5) * 0.22;
+    const scanMs = 0.20 * scale;
     const fetchMs = 0.11;
+    const extentsRead = Math.max(1, Math.round(11 * scale));
 
     renderPlaygroundResult(query, ranked, {
       embedMs: embedMs, scanMs: scanMs, fetchMs: fetchMs,
-      totalMs: embedMs + scanMs + fetchMs + 0.42,
+      totalMs: embedMs + scanMs + fetchMs + 0.25,
       bytesRead: bytesRead,
-      extentsRead: Math.max(1, Math.round(12 * scale)),
+      extentsRead: extentsRead,
       wandPruned: Math.max(0, Math.round(3 * scale)),
       scored: scored, candidates: candidates,
       prunedPct: Math.max(0, (1 - scored / 67058) * 100),
-      cacheHits: 0,
+      cacheHits: extentsRead,
       segsLabel: effProbes + " · [" + chosenSegs.join(", ") + (effProbes > 4 ? ", ..." : "") + "]"
     }, false);
   }

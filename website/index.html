@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BitDB — a vector database that keeps its index on the SSD</title>
-  <meta name="description" content="BitDB is an SSD-first columnar vector database that stores vectors in 128 KB blocks on disk and keeps only a ~1.3 MB routing table in RAM.">
+  <meta name="description" content="BitDB is an SSD-first columnar vector database that stores vectors in 128 KB blocks on disk and keeps only a ~0.61 MB routing table in RAM.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -35,7 +35,7 @@
   <section class="hero wrap">
     <p class="eyebrow">
       <span class="pulse-dot" aria-hidden="true"></span>
-      EDA Run 2026-12-16 &middot; v5.0 &middot; 670 documents &middot; 174,154 vectors (384-dim)
+      v5.0 Live on AWS c7i-flex.large &middot; k-means + 3-lane SSE4.2 CRC32C &middot; 670 PDFs &middot; 67,058 compacted vectors
     </p>
     <h1>A vector database that keeps its index on the SSD, not in RAM.</h1>
     <p class="lede">
@@ -51,24 +51,24 @@
 
     <dl class="facts reveal">
       <div>
-        <dt>RAM index (174k vectors)</dt>
-        <dd><span class="countup" data-target="1.30" data-decimals="2">1.30</span>&nbsp;MB</dd>
-        <span>256/256 segments &middot; 748 extents</span>
+        <dt>RAM routing index (67k vectors)</dt>
+        <dd><span class="countup" data-target="0.61" data-decimals="2">0.61</span>&nbsp;MB</dd>
+        <span>114 k-means partitions &middot; 284 extents</span>
       </div>
       <div>
-        <dt>SSD extent scan</dt>
-        <dd><span class="countup" data-target="2.88" data-decimals="2">2.88</span>&nbsp;ms</dd>
-        <span>0.11&nbsp;ms passage fetch &middot; 4 probes</span>
+        <dt>SSD extent scan (4 probes)</dt>
+        <dd><span class="countup" data-target="0.20" data-decimals="2">0.20</span>&nbsp;ms</dd>
+        <span>5.4&times; faster &middot; 3-lane SSE4.2 CRC32C</span>
       </div>
       <div>
-        <dt>Corpus pruned per query</dt>
-        <dd><span class="countup" data-target="98.68" data-decimals="2">98.68</span>%</dd>
-        <span>2,294 / 174,154 SIMD-scored</span>
+        <dt>Sustained throughput</dt>
+        <dd><span class="countup" data-target="77.5" data-decimals="1">77.5</span>&nbsp;QPS</dd>
+        <span>12.90&nbsp;ms avg e2e &middot; 250-prompt stress</span>
       </div>
       <div>
-        <dt>Vector storage compression</dt>
-        <dd><span class="countup" data-target="2.73" data-decimals="2">2.73</span>&times;</dd>
-        <span>93.5&nbsp;MB int8 vs 255.1&nbsp;MB FP32</span>
+        <dt>Auto-probe speedup (PR #2)</dt>
+        <dd><span class="countup" data-target="95.5" data-decimals="1">95.5</span>&times;</dd>
+        <span>104.09&nbsp;ms &rarr; 1.09&nbsp;ms warm &middot; 8.8&times; cold</span>
       </div>
     </dl>
   </section>
@@ -246,7 +246,7 @@
       <div class="query-ticker" id="query-ticker" aria-live="polite">
         <span class="ticker-badge">LIVE SAMPLE</span>
         <span class="ticker-text" id="ticker-query">"DiskANN fast accurate billion point nearest neighbor search on a single node"</span>
-        <span class="ticker-meta" id="ticker-meta">Probes: [126, 62, 54, 110] &middot; Scored: 1,889 / 2,140 &middot; SSD Scan: 7.95 ms</span>
+        <span class="ticker-meta" id="ticker-meta">Probes: [12, 34, 58, 91] &middot; Scored: 37 / 2,410 &middot; SSD Scan: 0.18 ms</span>
       </div>
 
       <figure class="diagram" id="arch-diagram" data-stage="1">
@@ -449,8 +449,7 @@
       <div>
         <h2>Live EDA telemetry</h2>
         <p class="section-lede">
-          Interactive charts built directly from <code>run_20261216_010125_website_eda</code> —
-          670 indexed research PDFs, 174,154 vectors across 748 extents, stress-tested with 250 genuine queries.
+          Interactive charts built from the live AWS <code>c7i-flex.large</code> 250-prompt stress test (PR #2 k-means routing + 3-lane SSE4.2 CRC32C on 670 research PDFs / 67,058 compacted vectors) alongside baseline EDA diagnostics.
         </p>
       </div>
     </div>
@@ -469,7 +468,7 @@
           <div class="chart-card-head">
             <div>
               <h3>Latency &amp; Throughput under Stress</h3>
-              <p>25 to 250 sequential prompts (4 probes/query)</p>
+              <p>25 to 250 sequential prompts on AWS c7i-flex.large (4 probes/query)</p>
             </div>
             <div class="chart-legend">
               <span><i class="swatch swatch-accent"></i>Avg Latency (ms)</span>
@@ -482,12 +481,12 @@
         <div class="chart-card">
           <div class="chart-card-head">
             <div>
-              <h3>Cumulative SSD I/O &amp; Extents Scanned</h3>
-              <p>Linear, predictable disk reads: 1.68 MB/query avg</p>
+              <h3>Cumulative Logical I/O &amp; Extents Scanned</h3>
+              <p>Linear, predictable reads: 1.43 MB/query avg &middot; 99.58% LRU cache hit</p>
             </div>
             <div class="chart-legend">
               <span><i class="swatch swatch-ink"></i>Cumulative I/O (MB)</span>
-              <span><i class="swatch swatch-muted"></i>1,000 Extents @ 250q</span>
+              <span><i class="swatch swatch-muted"></i>2,864 Extents @ 250q</span>
             </div>
           </div>
           <div class="svg-chart-wrap" id="chart-scaling-io"></div>
@@ -495,10 +494,10 @@
       </div>
 
       <div class="eda-kpi-strip">
-        <div><strong>7.69 s</strong><span>Total time for 250 queries</span></div>
-        <div><strong>30.77 ms</strong><span>Avg end-to-end latency @ 250q</span></div>
-        <div><strong>33.8 QPS</strong><span>Peak sustained throughput</span></div>
-        <div><strong>419.3 MB</strong><span>Total bulk I/O across 1,000 extents</span></div>
+        <div><strong>3.29 s</strong><span>Total time for 250 queries</span></div>
+        <div><strong>0.23 ms</strong><span>Avg SSD extent scan @ 250q</span></div>
+        <div><strong>77.5 QPS</strong><span>Peak sustained throughput</span></div>
+        <div><strong>99.58%</strong><span>LRU cache hit rate (1.5 MB disk read)</span></div>
       </div>
     </div>
 
@@ -634,30 +633,53 @@
       rather than low-dimensional 100-dim word vectors, reflecting actual RAG memory and I/O scaling.
     </p>
 
-    <h3 class="table-title">250-Prompt EDA Stress Test (174,154 &times; 384-dim vectors, 4 probes)</h3>
+    <h3 class="table-title">Before vs. After PR #2 (Live AWS c7i-flex.large, 67,058 &times; 384-dim vectors)</h3>
+    <p class="section-lede">
+      Measured live on <code>research_papers</code> (114 k-means partitions, 284 extents, 105.61&nbsp;MB on disk, 0.61&nbsp;MB RAM routing index)
+      comparing the pre-PR #2 build against PR #2 (k-means routing, 3-lane hardware SSE4.2 CRC32C, lazy record lookups, and fixed <code>probes=0</code> auto-probing).
+    </p>
     <div class="table-scroll">
       <table class="results">
         <thead>
-          <tr><th>Prompts</th><th>Cumulative Time</th><th>Avg Latency</th><th>Throughput</th><th>SSD Read</th><th>Extents</th></tr>
+          <tr><th>Mode</th><th>Before PR #2</th><th>After PR #2</th><th>Speedup</th><th>I/O &amp; Cache Profile (After)</th></tr>
         </thead>
         <tbody>
-          <tr><th>25</th><td>1.00 s</td><td>40.18 ms</td><td>24.9 QPS</td><td>40.69 MB</td><td>100</td></tr>
-          <tr><th>50</th><td>1.92 s</td><td>38.44 ms</td><td>26.0 QPS</td><td>82.31 MB</td><td>200</td></tr>
-          <tr><th>100</th><td>3.76 s</td><td>37.55 ms</td><td>26.6 QPS</td><td>161.85 MB</td><td>400</td></tr>
-          <tr><th>150</th><td>5.24 s</td><td>34.94 ms</td><td>28.6 QPS</td><td>243.35 MB</td><td>600</td></tr>
-          <tr><th>200</th><td>5.92 s</td><td class="win">29.61 ms</td><td class="win">33.8 QPS</td><td>331.32 MB</td><td>800</td></tr>
-          <tr><th>250</th><td>7.69 s</td><td>30.77 ms</td><td>32.5 QPS</td><td>419.27 MB</td><td>1,000</td></tr>
+          <tr><th>1 probe (warm)</th><td>0.35 ms</td><td class="win">0.09 ms</td><td class="win">3.9&times;</td><td>0 MB disk &middot; 100% LRU hit</td></tr>
+          <tr><th>4 probes (warm)</th><td>1.08 ms</td><td class="win">0.20 ms</td><td class="win">5.4&times;</td><td>0 MB disk &middot; 100% LRU hit</td></tr>
+          <tr><th>8 probes (warm)</th><td>2.22 ms</td><td class="win">0.28 ms</td><td class="win">7.9&times;</td><td>0 MB disk &middot; 100% LRU hit</td></tr>
+          <tr class="sep"><th>Auto (<code>probes=0</code>, cold)</th><td>51.01 ms (273 ext / 13.75 MB)</td><td class="win">5.79 ms</td><td class="win">8.8&times;</td><td>83 extents &middot; 0.62 MB disk read</td></tr>
+          <tr><th>Auto (<code>probes=0</code>, warm)</th><td>104.09 ms (0 hits / 34.12 MB)</td><td class="win">1.09 ms</td><td class="win">95.5&times;</td><td>83/83 cache hits &middot; 0 MB disk read</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 class="table-title subsection">250-Prompt Live Stress Test (AWS c7i-flex.large, 67,058 &times; 384-dim vectors, 4 probes)</h3>
+    <div class="table-scroll">
+      <table class="results">
+        <thead>
+          <tr><th>Prompts</th><th>Cumulative Time</th><th>Avg E2E</th><th>SSD Scan</th><th>Throughput</th><th>Logical I/O</th><th>Extents (Cache Hits)</th></tr>
+        </thead>
+        <tbody>
+          <tr><th>25</th><td>0.32 s</td><td>12.92 ms</td><td class="win">0.20 ms</td><td>77.4 QPS</td><td>34.62 MB</td><td>277 (277)</td></tr>
+          <tr><th>50</th><td>0.65 s</td><td class="win">12.90 ms</td><td class="win">0.20 ms</td><td class="win">77.5 QPS</td><td>69.38 MB</td><td>555 (555)</td></tr>
+          <tr><th>75</th><td>0.97 s</td><td>12.94 ms</td><td class="win">0.20 ms</td><td>77.3 QPS</td><td>104.50 MB</td><td>836 (836)</td></tr>
+          <tr><th>100</th><td>1.30 s</td><td>12.99 ms</td><td class="win">0.20 ms</td><td>77.0 QPS</td><td>138.12 MB</td><td>1,105 (1,105)</td></tr>
+          <tr><th>150</th><td>1.95 s</td><td>13.02 ms</td><td class="win">0.20 ms</td><td>76.8 QPS</td><td>209.12 MB</td><td>1,673 (1,673)</td></tr>
+          <tr><th>200</th><td>2.63 s</td><td>13.15 ms</td><td>0.22 ms</td><td>76.1 QPS</td><td>284.50 MB</td><td>2,276 (2,273)</td></tr>
+          <tr><th>250</th><td>3.29 s</td><td>13.15 ms</td><td>0.23 ms</td><td>76.0 QPS</td><td>358.00 MB</td><td>2,864 (2,852)</td></tr>
         </tbody>
       </table>
     </div>
 
     <aside class="note">
-      <h3>Reading the EDA results</h3>
+      <h3>Reading the PR #2 AWS stress results</h3>
       <p>
-        As the OpenVINO iGPU pipeline warms across 200+ consecutive prompts, average end-to-end query latency
-        drops from 40.18&nbsp;ms to 29.61&nbsp;ms (33.8&nbsp;QPS). The storage engine itself takes just
-        <strong>2.88&nbsp;ms</strong> to scan the 4 probed 128&nbsp;KB extents and <strong>0.11&nbsp;ms</strong> to fetch the top passages,
-        keeping the entire in-memory routing directory at <strong>1.30&nbsp;MB</strong> for 174,154 chunks.
+        On a single Free-Tier-eligible AWS <code>c7i-flex.large</code> (2 vCPU Xeon Gen 4 AVX2, 4&nbsp;GB RAM),
+        250 sequential prompts complete in <strong>3.29&nbsp;s</strong> at <strong>76.0&ndash;77.5&nbsp;QPS</strong>
+        (12.90&ndash;13.15&nbsp;ms average end-to-end latency, dominated by MiniLM query embedding).
+        The storage engine itself spends just <strong>0.20&ndash;0.23&nbsp;ms</strong> scanning extents,
+        achieves a <strong>99.58% LRU cache hit rate</strong> (only 1.50&nbsp;MB of physical EBS reads across all 250 prompts),
+        and keeps the entire in-memory routing table at <strong>0.61&nbsp;MB</strong> across 114 k-means partitions.
       </p>
     </aside>
 
@@ -757,12 +779,12 @@ python BitDB/scripts/eda_analysis.py      <span class="c"># Generates all 12 dia
     <div class="wrap">
     <h2>What's next</h2>
     <ul class="roadmap">
-      <li><span class="tag">done</span>174k-vector corpus indexed across 256/256 segments in 1.30&nbsp;MB RAM and 93.5&nbsp;MB int8 extents.</li>
-      <li><span class="tag">done</span>Automated 12-graph EDA suite with versioned run history and 250-prompt stress telemetry.</li>
+      <li><span class="tag">done</span>Merged PR #2: k-means partitioning, 3-lane hardware SSE4.2 CRC32C, lazy record lookups, and fixed <code>probes=0</code> auto-probing (up to 95.5&times; faster).</li>
+      <li><span class="tag">done</span>Live AWS EC2 <code>c7i-flex.large</code> deployment serving 670 research PDFs (67,058 compacted vectors) in 0.61&nbsp;MB RAM at 0.20&nbsp;ms SSD scan.</li>
+      <li><span class="tag">done</span>Automated 12-graph EDA suite with versioned run history and 250-prompt live stress telemetry (77.5&nbsp;QPS).</li>
       <li><span class="tag">done</span>384-dim head-to-head industry shootout against HNSW, FAISS IVF-PQ, and ChromaDB.</li>
-      <li><span class="tag now">now</span>Parallel block reads within a query and k-means routing integration on <code>main</code>.</li>
-      <li><span class="tag">next</span>Compare with DiskANN on 1M+ 384-dim text embeddings with cold-cache NVMe I/O.</li>
-      <li><span class="tag">later</span>Interactive web console for browsing collections, segment heatmaps, and live queries.</li>
+      <li><span class="tag now">now</span>Parallel block reads within a query and 1M+ 384-dim cold-cache NVMe shootout against DiskANN.</li>
+      <li><span class="tag">later</span>Multi-collection web console with live segment heatmaps, compaction controls, and tenant quotas.</li>
     </ul>
     </div>
   </section>
