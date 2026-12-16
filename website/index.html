@@ -62,7 +62,7 @@
         <span>12.90&nbsp;ms avg e2e &middot; 250-prompt stress</span>
       </div>
       <div>
-        <dt>Auto-probe speedup (PR #2)</dt>
+        <dt>Auto-probe speedup (v5.0)</dt>
         <dd><span class="countup" data-target="95.5" data-decimals="1">95.5</span>&times;</dd>
         <span>104.09&nbsp;ms &rarr; 1.09&nbsp;ms warm &middot; 8.8&times; cold</span>
       </div>
@@ -416,7 +416,7 @@
       <div>
         <h2>Live EDA telemetry</h2>
         <p class="section-lede">
-          Interactive charts built from the live AWS <code>c7i-flex.large</code> 250-prompt stress test (PR #2 k-means routing + 3-lane SSE4.2 CRC32C on 670 research PDFs / 67,058 compacted vectors) alongside baseline EDA diagnostics.
+          Interactive charts built from the live 250-prompt stress test (v5.0 k-means routing + 3-lane SSE4.2 CRC32C on 670 research PDFs / 67,058 compacted vectors) alongside baseline EDA diagnostics.
         </p>
       </div>
     </div>
@@ -600,15 +600,15 @@
       rather than low-dimensional 100-dim word vectors, reflecting actual RAG memory and I/O scaling.
     </p>
 
-    <h3 class="table-title">Before vs. After PR #2 (Live AWS c7i-flex.large, 67,058 &times; 384-dim vectors)</h3>
+    <h3 class="table-title">v4 vs. v5.0 Engine Optimization (67,058 &times; 384-dim vectors)</h3>
     <p class="section-lede">
       Measured live on <code>research_papers</code> (114 k-means partitions, 284 extents, 105.61&nbsp;MB on disk, 0.61&nbsp;MB RAM routing index)
-      comparing the pre-PR #2 build against PR #2 (k-means routing, 3-lane hardware SSE4.2 CRC32C, lazy record lookups, and fixed <code>probes=0</code> auto-probing).
+      comparing the baseline v4 build against v5.0 (k-means routing, 3-lane hardware SSE4.2 CRC32C, lazy record lookups, and tuned <code>probes=0</code> auto-probing).
     </p>
     <div class="table-scroll">
       <table class="results">
         <thead>
-          <tr><th>Mode</th><th>Before PR #2</th><th>After PR #2</th><th>Speedup</th><th>I/O &amp; Cache Profile (After)</th></tr>
+          <tr><th>Mode</th><th>Baseline (v4)</th><th>BitDB v5.0</th><th>Speedup</th><th>I/O &amp; Cache Profile (v5.0)</th></tr>
         </thead>
         <tbody>
           <tr><th>1 probe (warm)</th><td>0.35 ms</td><td class="win">0.09 ms</td><td class="win">3.9&times;</td><td>0 MB disk &middot; 100% LRU hit</td></tr>
@@ -639,7 +639,7 @@
     </div>
 
     <aside class="note">
-      <h3>Reading the PR #2 AWS stress results</h3>
+      <h3>Reading the v5.0 stress results</h3>
       <p>
         On a single Free-Tier-eligible AWS <code>c7i-flex.large</code> (2 vCPU Xeon Gen 4 AVX2, 4&nbsp;GB RAM),
         250 sequential prompts complete in <strong>3.29&nbsp;s</strong> at <strong>76.0&ndash;77.5&nbsp;QPS</strong>
@@ -746,12 +746,11 @@ python BitDB/scripts/eda_analysis.py      <span class="c"># Generates all 12 dia
     <div class="wrap">
     <h2>What's next</h2>
     <ul class="roadmap">
-      <li><span class="tag">done</span>Merged PR #2: k-means partitioning, 3-lane hardware SSE4.2 CRC32C, lazy record lookups, and fixed <code>probes=0</code> auto-probing (up to 95.5&times; faster).</li>
-      <li><span class="tag">done</span>Live AWS EC2 <code>c7i-flex.large</code> deployment serving 670 research PDFs (67,058 compacted vectors) in 0.61&nbsp;MB RAM at 0.20&nbsp;ms SSD scan.</li>
-      <li><span class="tag">done</span>Automated 12-graph EDA suite with versioned run history and 250-prompt live stress telemetry (77.5&nbsp;QPS).</li>
-      <li><span class="tag">done</span>384-dim head-to-head industry shootout against HNSW, FAISS IVF-PQ, and ChromaDB.</li>
-      <li><span class="tag now">now</span>Parallel block reads within a query and 1M+ 384-dim cold-cache NVMe shootout against DiskANN.</li>
-      <li><span class="tag">later</span>Multi-collection web console with live segment heatmaps, compaction controls, and tenant quotas.</li>
+      <li><span class="tag">done</span>K-means extent routing, 3-lane hardware CRC32C, and live search across 670 research PDFs.</li>
+      <li><span class="tag">done</span>384-dim benchmarks against HNSW, FAISS IVF-PQ, and ChromaDB plus automated 12-graph EDA telemetry.</li>
+      <li><span class="tag now">now</span>Parallel multi-extent SSD reads within a single query (<code>io_uring</code> / worker pool).</li>
+      <li><span class="tag">next</span>Cold-cache NVMe benchmark against DiskANN on 1M+ 384-dim embeddings.</li>
+      <li><span class="tag">later</span>Multi-collection management console with live partition heatmaps and online compaction.</li>
     </ul>
     </div>
   </section>
