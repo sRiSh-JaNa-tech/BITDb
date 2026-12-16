@@ -1,5 +1,7 @@
 # BitDB: SSD-First Semantic Retrieval & Production Vector Database
 
+**Live Website & Interactive Playground:** [https://getbitdb.pages.dev/](https://getbitdb.pages.dev/)
+
 BitDB is an ultra-low-memory, hardware-co-designed vector database engineered for cost-effective RAG and scalable similarity search. Its central objective is to eliminate the RAM bottleneck of in-memory graph vector databases by organizing vectors into **128 KB NVMe-aligned columnar extents**, keeping routing metadata in **sub-megabyte RAM**.
 
 ---
