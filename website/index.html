@@ -20,7 +20,6 @@
       BitDB
     </a>
     <nav aria-label="Primary">
-      <a href="#playground">Try Live</a>
       <a href="#how">How it works</a>
       <a href="#eda">Live EDA</a>
       <a href="#numbers">Benchmarks</a>
@@ -40,8 +39,8 @@
       so your collection can grow far past the memory of the machine it runs on.
     </p>
     <div class="actions">
-      <a class="btn btn-solid" href="#playground">Try BitDB live</a>
-      <a class="btn btn-line" href="#eda">Explore EDA telemetry</a>
+      <a class="btn btn-solid" href="#eda">Explore EDA telemetry</a>
+      <a class="btn btn-line" href="#start">Quick start</a>
       <a class="btn btn-ghost" href="https://github.com/sRiSh-JaNa-tech/BITDb" target="_blank" rel="noopener noreferrer">Read the code &rarr;</a>
     </div>
 
@@ -69,134 +68,9 @@
     </dl>
   </section>
 
-  <!-- ── INTERACTIVE LIVE PLAYGROUND (Try BitDB on the 670-Paper Dataset / AWS) ── -->
-  <section id="playground" class="band playground-section">
-    <div class="wrap">
-      <div class="section-header-row">
-        <div>
-          <h2>Try BitDB live</h2>
-          <p class="section-lede">
-            Run semantic queries directly against the 670-paper research corpus served by
-            <code>bitdb-server</code> on AWS EC2. Inspect Top-5 matches alongside live SSD read volume (MB), latency breakdown, and full CLI telemetry.
-          </p>
-        </div>
-        <div class="pg-status-wrap">
-          <span class="pg-status-pill" id="pg-mode-pill">
-            <span class="pg-status-dot" id="pg-mode-dot" aria-hidden="true"></span>
-            <span id="pg-mode-label">Connecting...</span>
-          </span>
-        </div>
-      </div>
-
-      <!-- Search Console Bar -->
-      <form class="pg-search-bar" id="pg-search-form">
-        <div class="pg-input-wrap">
-          <input type="text" id="pg-query-input" placeholder="Ask a question across 670 systems &amp; vector DB papers..." value="approximate nearest neighbor search on SSD" aria-label="Search query">
-        </div>
-        <div class="pg-controls">
-          <label class="pg-select">
-            <span>Top-K</span>
-            <select id="pg-topk">
-              <option value="5" selected>5</option>
-              <option value="3">3</option>
-              <option value="10">10</option>
-            </select>
-          </label>
-          <label class="pg-select">
-            <span>Probes</span>
-            <select id="pg-probes">
-              <option value="1">1</option>
-              <option value="4" selected>4</option>
-              <option value="8">8</option>
-              <option value="16">16</option>
-              <option value="0">Auto</option>
-            </select>
-          </label>
-          <label class="pg-toggle">
-            <input type="checkbox" id="pg-hybrid">
-            <span>Hybrid BM25</span>
-          </label>
-          <button type="submit" class="btn btn-solid" id="pg-submit-btn">Run Query</button>
-        </div>
-      </form>
-
-      <!-- Sample Query Chips -->
-      <div class="pg-presets" aria-label="Sample queries">
-        <span class="pg-presets-label">Try:</span>
-        <button type="button" class="pg-chip active" data-preset="approximate nearest neighbor search on SSD">ANNS on SSD</button>
-        <button type="button" class="pg-chip" data-preset="DiskANN fast accurate billion point nearest neighbor search on a single node">DiskANN single-node</button>
-        <button type="button" class="pg-chip" data-preset="cache friendly SIMD product quantization for vector databases">SIMD Product Quantization</button>
-        <button type="button" class="pg-chip" data-preset="page aligned graph layout for 4KB sector random access on flash drives">4KB Flash Page Alignment</button>
-      </div>
-
-      <!-- Two-Column Output: Top 5 Matches + CLI Telemetry Profile -->
-      <div class="pg-output-grid">
-        <!-- Left: Top 5 Ranked Results -->
-        <div class="pg-results-col">
-          <div class="pg-col-head">
-            <h3 id="pg-results-title">Top 5 Matches</h3>
-            <span class="pg-col-sub" id="pg-results-sub">Exact int8 dot-product ranking</span>
-          </div>
-          <div class="pg-hits-list" id="pg-hits-list"></div>
-        </div>
-
-        <!-- Right: CLI I/O & Latency Profile -->
-        <aside class="pg-telemetry-col">
-          <div class="pg-col-head">
-            <h3>CLI Telemetry &amp; SSD I/O Profile</h3>
-            <span class="pg-col-sub" id="pg-tel-source">Live AWS bitdb-server</span>
-          </div>
-
-          <div class="pg-tel-card">
-            <div class="pg-tel-hero">
-              <div>
-                <span class="pg-tel-k">SSD Bulk Read</span>
-                <strong class="pg-tel-big" id="tel-io-mb">0.00 MB</strong>
-                <span class="pg-tel-unit" id="tel-io-kb">0.00 KB read</span>
-              </div>
-              <div>
-                <span class="pg-tel-k">Total Latency</span>
-                <strong class="pg-tel-big" id="tel-total-ms">2.29 ms</strong>
-                <span class="pg-tel-unit" id="tel-scan-unit">2.26 ms SSD scan</span>
-              </div>
-            </div>
-
-            <!-- Latency Breakdown Visual Bar -->
-            <div class="pg-lat-bar-wrap">
-              <div class="pg-lat-bar-head">
-                <span>Latency Breakdown</span>
-                <span id="tel-lat-legend">Embed 18.08 ms &middot; Scan 2.26 ms &middot; Fetch 0.11 ms</span>
-              </div>
-              <div class="pg-lat-bar" aria-label="Latency breakdown bar">
-                <span class="lb-embed" id="bar-embed" style="width:88%"></span>
-                <span class="lb-scan" id="bar-scan" style="width:11%"></span>
-                <span class="lb-fetch" id="bar-fetch" style="width:1%"></span>
-              </div>
-            </div>
-
-            <dl class="pg-tel-rows">
-              <div><dt>Query Embedding</dt><dd id="tel-embed">18.08 ms</dd></div>
-              <div><dt>SSD Extent Scan</dt><dd id="tel-scan">2.26 ms</dd></div>
-              <div><dt>Passage Fetch</dt><dd id="tel-fetch">0.11 ms</dd></div>
-              <div><dt>Segments Probed</dt><dd id="tel-segs">4 partitions</dd></div>
-              <div><dt>Extents Read / WAND Pruned</dt><dd id="tel-extents">12 read &middot; 0 pruned</dd></div>
-              <div><dt>Records Scored</dt><dd id="tel-scored">2,849 candidates</dd></div>
-              <div><dt>Corpus Pruned</dt><dd id="tel-pruned">95.75% skipped</dd></div>
-              <div><dt>LRU Cache Hits</dt><dd id="tel-cache">12 hits</dd></div>
-            </dl>
-
-            <details class="pg-cli-raw">
-              <summary>View exact CLI profile output</summary>
-              <pre><code id="tel-raw-cli"></code></pre>
-            </details>
-          </div>
-        </aside>
-      </div>
-    </div>
-  </section>
-
   <!-- ── HOW IT WORKS (Detailed 6-Stage ER2 Query Pipeline from architecture-4.md) ── -->
-  <section id="how" class="wrap">
+  <section id="how" class="band">
+    <div class="wrap">
       <div class="section-header-row">
         <div>
           <h2>How a query works (ER2 Pipeline)</h2>
@@ -407,11 +281,11 @@
         </div>
         <div class="cel-detail" id="cel-detail" hidden></div>
       </div>
+    </div>
   </section>
 
   <!-- ── INTERACTIVE EDA TELEMETRY SUITE ── -->
-  <section id="eda" class="band eda-section">
-    <div class="wrap">
+  <section id="eda" class="wrap eda-section">
     <div class="section-header-row">
       <div>
         <h2>Live EDA telemetry</h2>
@@ -573,11 +447,11 @@
     </div>
 
     <div class="chart-tooltip" id="chart-tooltip" role="tooltip" hidden></div>
-    </div>
   </section>
 
   <!-- ── WHAT'S IN THE REPOSITORY ── -->
-  <section class="wrap parts">
+  <section class="band parts">
+    <div class="wrap">
       <h2>What's in the repository</h2>
       <table class="spec">
         <tbody>
@@ -589,11 +463,11 @@
           <tr><th>Benchmarks</th><td>Side-by-side runs against HNSW, IVF-PQ, DiskANN and Chroma on the same corpus.</td><td class="path">BitDB-Workbench</td></tr>
         </tbody>
       </table>
+    </div>
   </section>
 
   <!-- ── NUMBERS, AS MEASURED (EDA + 384-dim Industry Shootout) ── -->
-  <section id="numbers" class="band">
-    <div class="wrap">
+  <section id="numbers" class="wrap">
     <h2>Numbers, as measured (384-dim RAG vectors)</h2>
     <p class="section-lede">
       All benchmarks below use real <strong>384-dimensional</strong> sentence embeddings (<code>all-MiniLM-L6-v2</code>)
@@ -697,11 +571,11 @@
         </tbody>
       </table>
     </div>
-    </div>
   </section>
 
   <!-- ── QUICK START ── -->
-  <section id="start" class="wrap start">
+  <section id="start" class="band start">
+    <div class="wrap">
       <h2>Quick start</h2>
       <p class="section-lede">Install the Python package, run the embedded client, or launch the FastAPI server and EDA suite.</p>
 
@@ -739,11 +613,11 @@ python BitDB/scripts/eda_analysis.py      <span class="c"># Generates all 12 dia
       </div>
 
       <p class="small">Build the native library first with <code>BitDB/build.sh</code> or <code>BitDB/build.bat</code>. x86 CPUs with AVX2 use vectorized SIMD kernels; Apple Silicon and other CPUs use a portable path.</p>
+    </div>
   </section>
 
   <!-- ── ROADMAP ── -->
-  <section class="band next">
-    <div class="wrap">
+  <section class="wrap next">
     <h2>What's next</h2>
     <ul class="roadmap">
       <li><span class="tag">done</span>K-means extent routing, 3-lane hardware CRC32C, and live search across 670 research PDFs.</li>
@@ -752,12 +626,11 @@ python BitDB/scripts/eda_analysis.py      <span class="c"># Generates all 12 dia
       <li><span class="tag">next</span>Cold-cache NVMe benchmark against DiskANN on 1M+ 384-dim embeddings.</li>
       <li><span class="tag">later</span>Multi-collection management console with live partition heatmaps and online compaction.</li>
     </ul>
-    </div>
   </section>
 
 </main>
 
-<footer class="footer-band">
+<footer class="band footer-band">
   <div class="wrap footer">
     <p>BitDB is built by <a href="https://github.com/sRiSh-JaNa-tech" target="_blank" rel="noopener noreferrer">sRiSh-JaNa-tech</a>. Routing, performance work and benchmarks contributed by <a href="https://github.com/UpwanSingh" target="_blank" rel="noopener noreferrer">UpwanSingh</a>.</p>
   </div>
